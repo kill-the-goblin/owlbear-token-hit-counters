@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><style>
+[hidden]{display:none}*{box-sizing:border-box}
+body{margin:0;display:grid;grid-template-columns:26px 1fr 26px;gap:2px;align-items:end;height:100vh;color:white;font-family:system-ui}
+button,input{color:inherit;border:0;outline:0;height:26px}
+button{background:#302942;border:1px solid #cdbafa;border-radius:50%;cursor:pointer;font:bold 20px/20px system-ui;touch-action:none;user-select:none;padding:0}
+button:hover,button:focus-visible{background:#695098}
+button:active{background:#a47ada}
+label{position:relative;display:flex;align-items:center;justify-content:center;border-radius:4px;background:#242236;overflow:hidden;font-weight:800;height:26px;text-shadow:0 1px 2px #111,0 0 3px #111}
+small{position:absolute;left:calc(50% + var(--gap));font-size:.7em}
+input{position:absolute;inset:0;background:transparent;color:transparent;font:inherit;width:100%;text-align:center;cursor:text}
+input:focus{background:#28243a;color:white;box-shadow:inset 0 0 0 2px #d4b6ff;border-radius:4px}
+input:invalid:focus{box-shadow:inset 0 0 0 2px #fc9279}
+</style></head>
+<body hidden>
+<button aria-label="Decrease HP">−</button>
+<label><span></span><small></small><input aria-label="Current HP" autocomplete="off" title="Enter HP, -damage or +healing" pattern="[+\-]?[0-9]+"></label>
+<button aria-label="Increase HP">+</button>
+<script type="module" src="/src/adjust.ts"></script>
+</body></html>

@@ -1,3 +1,4 @@
+import {barScale,clearBars,positionControls,reconcileBars} from "./bars";
 import OBR, { buildBillboard, buildLabel, type Billboard, type Image, type Item, type Label, type Vector2 } from "@owlbear-rodeo/sdk";
 import { AC_KEY, HITS_KEY, ID, readAC, readHits, type Hits } from "./hits";
 
@@ -49,6 +50,7 @@ export function setCounterDisplay(role: "GM" | "PLAYER"): void {
   if (display === role) return;
   display = role;
   counters.clear();
+  clearBars();
   acBadges.clear();
   initialized = false;
 }
@@ -75,6 +77,7 @@ export function tokenAtGridPoint(point: Vector2): string | undefined {
 
 export function clearCounters(): void {
   counters.clear();
+  clearBars();
   acBadges.clear();
   latestItems = null;
   sceneItems = null;
@@ -88,9 +91,11 @@ export function scheduleCounterSync(items: Item[]): void {
 }
 
 export async function syncCounterViewport(): Promise<void> {
-  if (!sceneItems || ![...counters.values()].some((counter) => counter.kind === "LABEL" || counter.labelId)) return;
+  if (!sceneItems) return;
+  if (barScale) void positionControls();
+  if (!barScale && ![...counters.values()].some(counter => counter.kind === "LABEL" || counter.labelId)) return;
   const viewScale = await OBR.viewport.getScale();
-  if ([...counters.values()].some((counter) => (counter.kind === "LABEL" || counter.labelId) && counter.viewScale !== viewScale)) {
+  if ((barScale && barScale !== viewScale) || [...counters.values()].some((counter) => (counter.kind === "LABEL" || counter.labelId) && counter.viewScale !== viewScale)) {
     scheduleCounterSync(sceneItems);
   }
 }
@@ -244,6 +249,7 @@ async function reconcile(items: Item[]): Promise<void> {
     if (previous.length) await OBR.scene.local.deleteItems(previous.map((item) => item.id));
     initialized = true;
   }
+  await reconcileBars(items,display === "GM");
   const wanted = new Map<string, { token: Item; hits: Hits }>();
   const acWanted = new Map<string, { token: Item; value: number }>();
   for (const token of items) {

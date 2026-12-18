@@ -1,6 +1,16 @@
-# Token Hit Counters
+# Token Health
 
-Hit counters for character tokens in Owlbear Rodeo. The GM selects a token and uses **Counters [remaining] of [maximum]** to edit its current and maximum hits. Either field can initialize a counter: entering a positive remaining count first copies it to the maximum, while entering the maximum first starts the counter full. Editing the maximum later preserves the remaining count, clamping it if necessary. Enter **0** or clear the maximum field to remove the counter. To start at zero remaining, enter **0** first and then enter a positive maximum.
+Select a Character token as GM and open Token Health. Choose **Hits** for boxes or **HP** for exact health. **Off** hides tracking and retains the saved values. AC is independent. Existing counters open in Hits mode.
+
+## HP mode
+
+Enter a maximum to start at full health (1–14,985). Select one token to see minus and plus controls on either side of the bar. Click for one point, hold to repeat, or click the number and enter a value such as `-27`, `+12` or `45`. Enter or blur saves and Escape cancels. The menu also accepts these adjustments in Current. Players see only the proportion remaining, with green at full health, yellow above 75%, orange above 50%, red above 25% and dark red below that. Zero leaves the empty bar in place.
+
+Switching to Hits rounds both counts up for display and increases HP per box only if needed to fit 15 boxes. Exact values survive a round trip. At 32/48 HP with 5 HP per box the GM sees 7/10 boxes. Spending one leaves 27/48. Changing HP per box manually revalues the boxes.
+
+## Hits mode
+
+Hit counters for character tokens in Owlbear Rodeo. The GM selects a token and uses **Current [remaining] / [maximum]** to edit its current and maximum hits. Either field can initialize a counter: entering a positive remaining count first copies it to the maximum, while entering the maximum first starts the counter full. Editing the maximum later preserves the remaining count, clamping it if necessary. Enter **0** or clear the maximum field to remove the counter. To start at zero remaining, enter **0** first and then enter a positive maximum.
 
 The first menu row also has a right-aligned **AC** field. Enter 1–99 to show a white square with black AC text inside the token's upper-right corner, below the counter grid; enter 0 or clear the field to remove it. The badge is GM-only and can appear on tokens without hit counters. Its on-screen size and inset stay fixed through zoom and token resizing. The AC value is stored separately from the hit counter.
 
@@ -10,12 +20,13 @@ Players see a single continuous bar at the same width and offset, with a visible
 
 At Offset 0, the grid's bottom edge sits 5 px above the token. New counters show Offset 0, and existing counters keep their saved Offset values; the grid and player bar both render 5 px higher than before. The compact bottom menu row shows Offset [value], then HP / Box [value] and current/total, with a 14 px gap before HP / Box. Offset moves the grid up (negative) or down (positive) by a fixed screen-pixel distance. HP / Box accepts 1–999 and defaults to 5 for new counters. Existing counters keep their saved value; older counters without the field continue to use 1. It multiplies the remaining and maximum box counts for the displayed current and total HP. The number of boxes changed by a click stays one. These settings belong to each token and remain when its hit count changes.
 
-The GM presses **C** to activate the Token Hit Counters tool on the right toolbar. Click the grid to spend one hit, or Shift-click to restore one. Press **W** to return to Owlbear's Move tool. The count stays between zero and its configured maximum. Players cannot edit hits through the extension.
+The GM presses **C** to activate the Token Health tool on the right toolbar. Click the grid to spend one hit, or Shift-click to restore one. Press **W** to return to Owlbear's Move tool. The count stays between zero and its configured maximum. Players cannot edit hits through the extension.
 
 ## Development
 
 ```sh
 npm install
+npm test
 npm run dev
 ```
 

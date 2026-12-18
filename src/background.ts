@@ -1,6 +1,7 @@
+import {selectBar} from "./bars";
 import OBR, { type ToolEvent } from "@owlbear-rodeo/sdk";
 import { clearCounters, scheduleCounterSync, setCounterDisplay, syncCounterViewport, tokenAtGridPoint, tokenForCounter } from "./counters";
-import { HITS_KEY, MENU_ID, MODE_ID, TOOL_ID, hitsData, readHits } from "./hits";
+import { HITS_KEY, MENU_ID, MODE_ID, TOOL_ID, applyHp, encodeHealth, readHealth, readHits } from "./hits";
 
 const pendingDeltas = new Map<string, number>();
 const adjusting = new Set<string>();
@@ -22,10 +23,10 @@ async function flushClicks(tokenId: string): Promise<void> {
         (item) => item.id === tokenId && item.layer === "CHARACTER",
         (items) => {
           for (const item of items) {
-            const hits = readHits(item.metadata[HITS_KEY]);
-            if (!hits) continue;
-            const remaining = Math.max(0, Math.min(hits.maximum, hits.remaining + delta));
-            if (remaining !== hits.remaining) item.metadata[HITS_KEY] = hitsData(hits.maximum, remaining, hits);
+            const hits = readHealth(item.metadata[HITS_KEY]);
+            if (hits?.mode !== "hits") continue;
+            const next = applyHp(hits, (delta > 0 ? "+" : "") + delta * hits.hpPerBox)!;
+            if (next.hp !== hits.hp) item.metadata[HITS_KEY] = encodeHealth(next);
           }
         },
       );
@@ -63,12 +64,13 @@ OBR.onReady(async () => {
   setCounterDisplay(role);
 
   if (role === "GM") {
+    selectBar(await OBR.player.getSelection());
     await OBR.contextMenu.create({
       id: MENU_ID,
-      icons: [{ icon: "/icon.svg", label: "Token Hit Counters", filter: {
+      icons: [{ icon: "/icon.svg", label: "Token Health", filter: {
         max: 1, roles: ["GM"], every: [{ key: "layer", value: "CHARACTER" }],
       } }],
-      embed: { url: "/menu.html", height: 80 },
+      embed: { url: "/menu.html", height: 124 },
     });
 
     await OBR.tool.createMode({
@@ -79,14 +81,15 @@ OBR.onReady(async () => {
     });
     await OBR.tool.create({
       id: TOOL_ID,
-      icons: [{ icon: "/icon.svg", label: "Token Hit Counters" }],
+      icons: [{ icon: "/icon.svg", label: "Token Health" }],
       shortcut: "C",
       defaultMode: MODE_ID,
     });
   }
 
   OBR.scene.items.onChange(scheduleCounterSync);
-  OBR.player.onChange(async () => {
+  OBR.player.onChange(async player => {
+    selectBar(player.role === "GM" ? player.selection : undefined);
     setCounterDisplay(await OBR.player.getRole());
     if (await OBR.scene.isReady()) scheduleCounterSync(await OBR.scene.items.getItems());
   });

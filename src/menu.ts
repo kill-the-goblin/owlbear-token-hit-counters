@@ -1,269 +1,157 @@
-import OBR, { type Item } from "@owlbear-rodeo/sdk";
-import { AC_KEY, DEFAULT_HP_PER_BOX, DEFAULT_OFFSET_PX, HITS_KEY, MAX_HITS, MAX_HP_PER_BOX, hitsData, readAC, readHits, type Hits } from "./hits";
+import OBR, {type Item} from "@owlbear-rodeo/sdk";
+import {AC_KEY,HITS_KEY,DEFAULT_HP_PER_BOX,DEFAULT_ZERO_LABEL,MAX_HP,MAX_HITS,MAX_HP_PER_BOX,
+  applyHp,encodeHealth,readAC,readHealth,type Mode,type Health} from "./hits";
 import "./style.css";
 
-const input = document.querySelector<HTMLInputElement>("#maximum")!;
-const remaining = document.querySelector<HTMLInputElement>("#remaining")!;
-const ac = document.querySelector<HTMLInputElement>("#ac")!;
-const offset = document.querySelector<HTMLInputElement>("#offset")!;
-const hpPerBox = document.querySelector<HTMLInputElement>("#hp-per-box")!;
-const hpTotal = document.querySelector<HTMLOutputElement>("#hp-total")!;
+const fields = [...document.querySelectorAll("input")];
+const modes = [...document.querySelectorAll<HTMLButtonElement>("[data-mode]")];
 const status = document.querySelector<HTMLElement>("#status")!;
+const total = document.querySelector("output")!;
 let tokenId: string | undefined;
-let current: Hits | null = null;
-let currentAC: number | null = null;
+let draftMode: Mode = "off";
 let pendingZero = false;
 let queue = Promise.resolve();
 
-function showStatus(message: string): void {
-  status.textContent = message;
-  status.hidden = !message;
+function message(text = "") {
+  status.hidden = !text;
+  status.textContent = text;
 }
 
-function updateHpTotal(): void {
-  const maximum = Number(input.value);
-  const count = remaining.value.trim() === "" ? maximum : Number(remaining.value);
-  const perBox = Number(hpPerBox.value);
-  hpTotal.value = Number.isSafeInteger(maximum) && maximum >= 0 && maximum <= MAX_HITS &&
-    Number.isSafeInteger(count) && count >= 0 && count <= maximum &&
-    Number.isSafeInteger(perBox) && perBox >= 1 && perBox <= MAX_HP_PER_BOX
-      ? `${count * perBox}/${maximum * perBox}` : "—";
-}
-
-function render(item: Item | undefined): void {
-  current = item ? readHits(item.metadata[HITS_KEY]) : null;
-  currentAC = item ? readAC(item.metadata[AC_KEY]) : null;
-  if (document.activeElement !== input) input.value = current ? String(current.maximum) : "";
-  if (document.activeElement !== remaining) remaining.value = current ? String(current.remaining) : pendingZero ? "0" : "";
-  if (document.activeElement !== offset) offset.value = String(current?.offsetPx ?? DEFAULT_OFFSET_PX);
-  if (document.activeElement !== hpPerBox) hpPerBox.value = String(current?.hpPerBox ?? DEFAULT_HP_PER_BOX);
-  if (document.activeElement !== ac) ac.value = currentAC === null ? "" : String(currentAC);
-  input.disabled = !item;
-  remaining.disabled = !item;
-  offset.disabled = !current;
-  hpPerBox.disabled = !current;
-  ac.disabled = !item;
-  updateHpTotal();
-}
-
-async function refresh(): Promise<void> {
-  if (!tokenId) { render(undefined); return; }
-  const [item] = await OBR.scene.items.getItems([tokenId]);
-  render(item);
-}
-
-function saveDraft(): void {
-  const id = tokenId;
-  if (!id || input.disabled) return;
-  const draft = input.value.trim();
-  if (draft && (!/^\d+$/.test(draft) || Number(draft) > MAX_HITS)) {
-    showStatus(`Enter a total from 0 to ${MAX_HITS}.`);
-    input.value = current ? String(current.maximum) : "";
-    return;
+function render(item?: Item) {
+  const h = readHealth(item?.metadata[HITS_KEY]);
+  const mode = h?.mode ?? draftMode;
+  const unit = mode === "hits" ? h?.hpPerBox ?? DEFAULT_HP_PER_BOX : 1;
+  const values: Record<string, string|number> = {
+    maximum: h ? Math.ceil(h.maxHp/unit) : "",
+    remaining: h ? Math.ceil(h.hp/unit) : pendingZero ? 0 : "",
+    ac: readAC(item?.metadata[AC_KEY]) ?? "", offset: h?.offsetPx ?? 0, "hp-per-box":unit
+  };
+  for (const button of modes) {
+    button.disabled = !item;
+    button.setAttribute("aria-pressed",String(mode === button.dataset.mode));
   }
-  const maximum = draft === "" ? 0 : Number(draft);
-  if (maximum === 0) {
+  for (const field of fields) {
+    field.disabled = !item || (field.id !== "ac" && mode === "off") ||
+      (!h && ["offset","hp-per-box"].includes(field.id));
+    if (document.activeElement !== field) field.value = String(values[field.id]);
+    if (["maximum","remaining"].includes(field.id)) field.placeholder = mode === "hits" ? "1–15" : "HP";
+  }
+  document.body.dataset.mode = mode;
+  total.value = h ? h.hp + "/" + h.maxHp : "";
+}
+
+function update(change: (item: Item,h: Health|null) => void) {
+  const id = tokenId;
+  if (!id) return;
+  message();
+  queue = queue.then(async () => {
+    if (id !== tokenId || await OBR.player.getRole() !== "GM") return;
+    await OBR.scene.items.updateItems(item => item.id === id && item.layer === "CHARACTER", items => {
+      for (const item of items) change(item,readHealth(item.metadata[HITS_KEY]));
+    });
+  }).catch(error => message(error.message || "Unable to save health.")).finally(refresh);
+}
+
+for (const button of modes) button.onclick = () => {
+  const mode = button.dataset.mode as Mode;
+  draftMode = mode;
+  pendingZero = false;
+  update((item,h) => {
+    if (h) item.metadata[HITS_KEY] = encodeHealth({...h,mode});
+  });
+};
+
+function integer(value: string, min: number, max: number) {
+  if (!/^-?\d+$/.test(value) || Number(value)<min || Number(value)>max) throw Error("Enter "+min+" to "+max+".");
+  return Number(value);
+}
+
+function save(field: string, value: string) {
+  const mode = document.body.dataset.mode as Mode;
+  update((item,h) => {
+    if (field === "ac") {
+      item.metadata[AC_KEY] = integer(value || "0",0,99) || null;
+      return;
+    }
+    if (mode === "off" || (h && h.mode !== mode)) return;
+    const limit = mode === "hits" ? MAX_HITS : MAX_HP;
+    const unit = mode === "hits" ? h?.hpPerBox ?? DEFAULT_HP_PER_BOX : 1;
+    if (!h) {
+      const zeroRequested = pendingZero;
+      const count = integer(value || "0",0,limit);
+      pendingZero = field === "remaining" && !count;
+      if (!count) {
+        if (pendingZero) message("Enter a maximum to start at zero.");
+        return;
+      }
+      const maxHp = count*unit;
+      h = {mode,hp:field==="maximum" && zeroRequested ? 0 : maxHp,maxHp,
+        offsetPx:0,zeroLabel:DEFAULT_ZERO_LABEL,hpPerBox:DEFAULT_HP_PER_BOX};
+    } else if (field === "maximum") {
+      const count = integer(value || "0",0,limit);
+      if (!count) {
+        item.metadata[HITS_KEY] = null;
+        draftMode = "off";
+        return;
+      }
+      if (count !== Math.ceil(h.maxHp/unit)) h.maxHp = count*unit;
+      h.hp = Math.min(h.hp,h.maxHp);
+    } else if (field === "remaining") {
+      if (mode === "hp") {
+        const next = applyHp(h,value);
+        if (!next) throw Error("Enter HP, +healing or -damage.");
+        h = next;
+      } else {
+        const count = integer(value,0,Math.ceil(h.maxHp/unit));
+        const delta = count-Math.ceil(h.hp/unit);
+        h.hp = Math.max(0,Math.min(h.maxHp,h.hp+delta*unit));
+      }
+    } else if (field === "offset") h.offsetPx = integer(value,-200,200);
+    else if (field === "hp-per-box") {
+      const next = integer(value,1,MAX_HP_PER_BOX);
+      if (next !== unit) {
+        h.hp = Math.ceil(h.hp/unit)*next;
+        h.maxHp = Math.ceil(h.maxHp/unit)*next;
+        h.hpPerBox = next;
+      }
+    }
     pendingZero = false;
-    remaining.value = "";
-    if (current) queueCounts(id, 0, 0);
-    else showStatus("");
-    return;
-  }
-  const draftRemaining = remaining.value.trim();
-  if (draftRemaining && (!/^\d+$/.test(draftRemaining) || Number(draftRemaining) > MAX_HITS ||
-      (!current && Number(draftRemaining) > maximum))) {
-    showStatus(`Enter 0–${maximum} remaining.`);
-    return;
-  }
-  const desired = draftRemaining ? Number(draftRemaining) : current?.remaining ?? maximum;
-  const next = current ? Math.min(desired, maximum) : desired;
-  pendingZero = false;
-  remaining.value = String(next);
-  if (maximum !== current?.maximum || next !== current.remaining) queueCounts(id, maximum, next);
-  else showStatus("");
-}
-
-function saveRemaining(): void {
-  const id = tokenId;
-  if (!id || remaining.disabled) return;
-  const draft = remaining.value.trim();
-  const next = Number(draft);
-  const draftMaximum = input.value.trim();
-  const maximum = draftMaximum && /^\d+$/.test(draftMaximum) && Number(draftMaximum) <= MAX_HITS
-    ? Number(draftMaximum) : current?.maximum ?? 0;
-  if (!/^\d+$/.test(draft) || !Number.isSafeInteger(next) || next > MAX_HITS || (maximum > 0 && next > maximum)) {
-    showStatus(`Enter 0–${maximum || MAX_HITS} remaining.`);
-    remaining.value = current ? String(current.remaining) : "";
-    return;
-  }
-  if (!current && maximum === 0 && next === 0) {
-    pendingZero = true;
-    showStatus("Enter a total to use 0 remaining.");
-    return;
-  }
-  const total = maximum || next;
-  pendingZero = false;
-  input.value = String(total);
-  if (current?.maximum !== total || current.remaining !== next) queueCounts(id, total, next);
-  else showStatus("");
-}
-
-function queueCounts(id: string, maximum: number, next: number): void {
-  queue = queue.then(async () => {
-    if (await OBR.player.getRole() !== "GM") return;
-    await OBR.scene.items.updateItems(
-      (item) => item.id === id && item.layer === "CHARACTER",
-      (items) => {
-        for (const item of items) {
-          const hits = readHits(item.metadata[HITS_KEY]);
-          item.metadata[HITS_KEY] = hitsData(maximum, next, hits ?? undefined);
-        }
-      },
-    );
-    await refresh();
-    showStatus("");
-  }).catch((error: unknown) => {
-    showStatus(error instanceof Error ? error.message : "Could not save counters.");
-    void refresh();
+    item.metadata[HITS_KEY] = encodeHealth(h);
   });
 }
 
-function saveAC(): void {
-  const id = tokenId;
-  if (!id || ac.disabled) return;
-  const draft = ac.value.trim();
-  if (draft && (!/^\d+$/.test(draft) || Number(draft) > 99)) {
-    showStatus("Enter AC from 0 to 99.");
-    ac.value = currentAC === null ? "" : String(currentAC);
-    return;
-  }
-  const next = draft && Number(draft) > 0 ? Number(draft) : null;
-  if (next === currentAC) return;
-  queue = queue.then(async () => {
-    if (await OBR.player.getRole() !== "GM") return;
-    await OBR.scene.items.updateItems(
-      (item) => item.id === id && item.layer === "CHARACTER",
-      (items) => {
-        for (const item of items) item.metadata[AC_KEY] = next;
-      },
-    );
-    await refresh();
-    showStatus("");
-  }).catch((error: unknown) => {
-    showStatus(error instanceof Error ? error.message : "Could not save AC.");
-    void refresh();
-  });
+for (const field of fields) {
+  field.onfocus = () => field.select();
+  field.onchange = () => save(field.id,field.value.trim());
+  field.onkeydown = event => {
+    if (event.key === "Escape") {
+      field.value = field.dataset.initial ?? "";
+      field.blur();
+      void refresh();
+    } else if (event.key === "Enter") field.blur();
+  };
+  field.addEventListener("focus",()=> { field.dataset.initial = field.value; });
 }
 
-function saveSettings(): void {
+async function refresh() {
   const id = tokenId;
-  if (!id || !current) return;
-  const offsetPx = Number(offset.value);
-  if (!Number.isSafeInteger(offsetPx) || offsetPx < -200 || offsetPx > 200) {
-    showStatus("Enter an offset from -200 to 200 px.");
-    offset.value = String(current.offsetPx);
-    return;
-  }
-  if (offsetPx === current.offsetPx) return;
-  queue = queue.then(async () => {
-    if (await OBR.player.getRole() !== "GM") return;
-    await OBR.scene.items.updateItems(
-      (item) => item.id === id && item.layer === "CHARACTER",
-      (items) => {
-        for (const item of items) {
-          const hits = readHits(item.metadata[HITS_KEY]);
-          if (hits) item.metadata[HITS_KEY] = hitsData(hits.maximum, hits.remaining, { ...hits, offsetPx });
-        }
-      },
-    );
-    await refresh();
-    showStatus("");
-  }).catch((error: unknown) => {
-    showStatus(error instanceof Error ? error.message : "Could not save settings.");
-    void refresh();
-  });
+  const item = id ? (await OBR.scene.items.getItems([id]))[0] : undefined;
+  if (id === tokenId) render(item);
 }
 
-function saveHpPerBox(): void {
-  const id = tokenId;
-  if (!id || !current) return;
-  const draft = hpPerBox.value.trim();
-  const next = Number(draft);
-  if (!/^\d+$/.test(draft) || !Number.isSafeInteger(next) || next < 1 || next > MAX_HP_PER_BOX) {
-    showStatus(`Enter 1–${MAX_HP_PER_BOX} HP per box.`);
-    hpPerBox.value = String(current.hpPerBox);
-    updateHpTotal();
-    return;
+function select(ids?: string[]) {
+  const id = ids?.length === 1 ? ids[0] : undefined;
+  if (id !== tokenId) {
+    tokenId = id;
+    draftMode = "off";
+    pendingZero = false;
+    message();
   }
-  hpPerBox.value = String(next);
-  updateHpTotal();
-  if (next === current.hpPerBox) return;
-  queue = queue.then(async () => {
-    if (await OBR.player.getRole() !== "GM") return;
-    await OBR.scene.items.updateItems(
-      (item) => item.id === id && item.layer === "CHARACTER",
-      (items) => {
-        for (const item of items) {
-          const hits = readHits(item.metadata[HITS_KEY]);
-          if (hits) item.metadata[HITS_KEY] = hitsData(hits.maximum, hits.remaining, { ...hits, hpPerBox: next });
-        }
-      },
-    );
-    await refresh();
-    showStatus("");
-  }).catch((error: unknown) => {
-    showStatus(error instanceof Error ? error.message : "Could not save HP per box.");
-    void refresh();
-  });
+  void refresh();
 }
-
-input.addEventListener("blur", saveDraft);
-input.addEventListener("focus", () => input.select());
-input.addEventListener("keydown", (event) => {
-  if (event.key === "Enter") { event.preventDefault(); input.blur(); }
-  if (event.key === "Escape") { input.value = current ? String(current.maximum) : ""; input.blur(); }
-});
-remaining.addEventListener("blur", saveRemaining);
-remaining.addEventListener("focus", () => remaining.select());
-remaining.addEventListener("keydown", (event) => {
-  if (event.key === "Enter") { event.preventDefault(); remaining.blur(); }
-  if (event.key === "Escape") { remaining.value = current ? String(current.remaining) : ""; remaining.blur(); }
-});
-ac.addEventListener("blur", saveAC);
-ac.addEventListener("focus", () => ac.select());
-ac.addEventListener("keydown", (event) => {
-  if (event.key === "Enter") { event.preventDefault(); ac.blur(); }
-  if (event.key === "Escape") { ac.value = currentAC === null ? "" : String(currentAC); ac.blur(); }
-});
-offset.addEventListener("blur", saveSettings);
-offset.addEventListener("keydown", (event) => {
-  if (event.key === "Enter") { event.preventDefault(); offset.blur(); }
-  if (event.key === "Escape") { offset.value = String(current?.offsetPx ?? DEFAULT_OFFSET_PX); offset.blur(); }
-});
-hpPerBox.addEventListener("blur", saveHpPerBox);
-hpPerBox.addEventListener("focus", () => hpPerBox.select());
-hpPerBox.addEventListener("input", updateHpTotal);
-hpPerBox.addEventListener("keydown", (event) => {
-  if (event.key === "Enter") { event.preventDefault(); hpPerBox.blur(); }
-  if (event.key === "Escape") { hpPerBox.value = String(current?.hpPerBox ?? DEFAULT_HP_PER_BOX); hpPerBox.blur(); }
-});
-input.addEventListener("input", updateHpTotal);
-remaining.addEventListener("input", updateHpTotal);
 
 OBR.onReady(async () => {
-  OBR.scene.items.onChange((items) => {
-    if (tokenId) render(items.find((item) => item.id === tokenId));
-  });
-  OBR.player.onChange(() => { void refreshSelection(); });
-  await refreshSelection();
+  OBR.scene.items.onChange(items => render(items.find(item => item.id === tokenId)));
+  OBR.player.onChange(player => select(player.selection));
+  select(await OBR.player.getSelection());
 });
-
-async function refreshSelection(): Promise<void> {
-  const selected = await OBR.player.getSelection();
-  const nextId = selected?.length === 1 ? selected[0] : undefined;
-  if (nextId === tokenId) return;
-  tokenId = nextId;
-  pendingZero = false;
-  showStatus("");
-  await refresh();
-}

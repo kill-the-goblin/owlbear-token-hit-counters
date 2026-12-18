@@ -7,6 +7,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         background: resolve(import.meta.dirname, "background.html"),
+        adjust: resolve(import.meta.dirname, "adjust.html"),
         menu: resolve(import.meta.dirname, "menu.html"),
       },
     },

@@ -3,11 +3,12 @@
   <head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /></head>
   <body>
     <div id="app">
+      <nav aria-label="Health mode"><button data-mode="off">Off</button><button data-mode="hits">Hits</button><button data-mode="hp">HP</button></nav>
       <div class="controls">
-        <label for="remaining">Counters</label>
-        <input id="remaining" type="text" inputmode="numeric" autocomplete="off" aria-label="Counters remaining" title="Enter either count first; the other fills to match" placeholder="1–15" />
-        <span>of</span>
-        <input id="maximum" type="text" inputmode="numeric" autocomplete="off" aria-label="Maximum counters, 0 to 15" placeholder="0–15" />
+        <label for="remaining">Current</label>
+        <input id="remaining" type="text" inputmode="numeric" autocomplete="off" aria-label="Current health" title="Enter either count first; the other fills to match" placeholder="1–15" />
+        <span>/</span>
+        <input id="maximum" type="text" inputmode="numeric" autocomplete="off" aria-label="Maximum health" placeholder="0–15" />
         <label for="ac">AC</label>
         <input id="ac" type="text" inputmode="numeric" autocomplete="off" aria-label="Armor class, 1 to 99; zero or blank to remove" placeholder="AC" />
       </div>

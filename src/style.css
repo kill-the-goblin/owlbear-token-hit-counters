@@ -5,7 +5,7 @@ body{margin:0}
 .controls{display:flex;align-items:center;gap:8px;min-height:34px}
 .controls:nth-child(2){gap:4px;min-height:30px;font-weight:400}
 .controls:nth-child(2) label{font-weight:400}
-.controls:nth-child(2) label[for="hp-per-box"]{margin-left:10px}
+.controls:last-of-type label[for="hp-per-box"]{margin-left:4px}
 .controls:nth-child(2) input{height:26px}
 .controls label{font-weight:600;white-space:nowrap}
 .controls label[for="offset"]{font-weight:400}
@@ -20,4 +20,14 @@ body{margin:0}
 .controls input:focus{outline:2px solid #b894f6;outline-offset:1px}
 #status{position:absolute;bottom:2px;left:7px;right:7px;margin:0;padding:2px 4px;border-radius:3px;background:#582a40;color:#fff;font-size:11px}
 #status[hidden]{display:none}
-@media(max-width:290px){.controls:first-child{gap:4px;font-size:12px}}
+nav{display:flex;background:#1d1e30;border-radius:7px;padding:3px;margin:2px 0 4px;gap:3px}
+button{flex:1;border:none;border-radius:5px;font:600 13px system-ui;color:#cbc7dc;background:none;padding:5px;cursor:pointer}
+button:hover{background:#44415e}
+button[aria-pressed=true]{background:#c7adff;color:#241c37}
+body:not([data-mode=hits]) :is(#hp-per-box,label[for=hp-per-box],output){display:none}
+body[data-mode=off] .controls:last-of-type{display:none}
+.controls{gap:5px}
+#remaining,#maximum{width:53px;flex:1;min-width:0}
+#hp-total{margin-left:auto;font-size:11px}
+.controls:last-of-type{font-size:12px;gap:4px}
+#offset{flex-basis:42px;width:42px}
