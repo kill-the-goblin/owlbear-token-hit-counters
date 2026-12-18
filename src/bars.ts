@@ -81,7 +81,7 @@ export async function reconcileBars(items:Item[],gm:boolean) {
       return buildBillboard(
         {width:PIXELS,height:PIXELS,mime:"image/svg+xml",url:new URL("/health/"+part.asset+".svg",location.origin).href},
         {dpi,offset}
-      ).position(point).scale({x:sx,y:sy}).minViewScale(1).maxViewScale(1)
+      ).position(point).scale({x:sx,y:sy})
         .attachedTo(token.id).disableAttachmentBehavior(gm ? ["ROTATION","LOCKED","COPY","SCALE","VISIBLE"] :
           ["ROTATION","LOCKED","COPY","SCALE"])
         .visible(gm || token.visible).locked(true).disableHit(true).layer("TEXT")
