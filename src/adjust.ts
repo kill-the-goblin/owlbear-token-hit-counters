@@ -1,9 +1,8 @@
 import OBR,{type Item} from "@owlbear-rodeo/sdk";
-import {HITS_KEY,applyHp,encodeHealth,healthColor,readHealth} from "./hits";
+import {HITS_KEY,applyHp,encodeHealth,readHealth} from "./hits";
 
 const id = new URLSearchParams(location.search).get("id")!;
 const field = document.querySelector("input")!;
-const label = document.querySelector("label")!;
 let queue = Promise.resolve();
 let current = "";
 let timer = 0;
@@ -32,11 +31,6 @@ function render(items:Item[]) {
   if (h?.mode !== "hp") {stop();return;}
   current = String(h.hp);
   if (document.activeElement !== field) field.value = current;
-  label.querySelector("span")!.textContent = current;
-  label.querySelector("small")!.textContent = "/"+h.maxHp;
-  label.style.background = "linear-gradient(to right,"+healthColor(h)+" "+100*h.hp/h.maxHp+"%,#242236 0)";
-  label.style.fontSize = Math.min(18,label.clientWidth/(current.length*.65+(String(h.maxHp).length+1)*.9+.9))+"px";
-  label.style.setProperty("--gap",(current.length*.32+.30)+"em");
 }
 
 document.querySelectorAll("button").forEach((button,index)=>{

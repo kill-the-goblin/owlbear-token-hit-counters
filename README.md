@@ -4,6 +4,8 @@ Select a Character token as GM and open Token Health. Choose **Hits** for boxes 
 
 ## HP mode
 
+The HP bar stays attached to the top of the token. It uses 100 screen pixels per grid cell of token width (minimum 58 px) and stays 26 px tall. Resizing a token changes bar width. Zoom and selection leave it unchanged. Regenerate the static health sprites with `node scripts/generate-health.mjs`.
+
 Enter a maximum to start at full health (1–14,985). Select one token to see minus and plus controls on either side of the bar. Click for one point, hold to repeat, or click the number and enter a value such as `-27`, `+12` or `45`. Enter or blur saves and Escape cancels. The menu also accepts these adjustments in Current. Players see only the proportion remaining, with green at full health, yellow above 75%, orange above 50%, red above 25% and dark red below that. Zero leaves the empty bar in place.
 
 Switching to Hits rounds both counts up for display and increases HP per box only if needed to fit 15 boxes. Exact values survive a round trip. At 32/48 HP with 5 HP per box the GM sees 7/10 boxes. Spending one leaves 27/48. Changing HP per box manually revalues the boxes.

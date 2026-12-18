@@ -1,127 +1,117 @@
-import OBR, {buildLabel,type Item,type Vector2} from "@owlbear-rodeo/sdk";
-import {HITS_KEY,ID,healthColor,readHealth,type Health} from "./hits";
+import OBR, {buildBillboard, type Billboard, type Item, type Vector2} from "@owlbear-rodeo/sdk";
+import {HITS_KEY, ID, healthColor, readHealth} from "./hits";
+import {barWidth, HEIGHT, layout, SIDE} from "./barLayout";
 
 const POPOVER = ID + "/adjust";
-type Bar = { key:string; ids:string[]; point:Vector2; width:number };
+const PIXELS = 208;
+type Bar = {key:string; ids:string[]; point:Vector2; width:number; bottom:number; interactive:boolean};
 const bars = new Map<string,Bar>();
-let openKey = "";
 let selected: string | undefined;
+let openKey = "";
 let updating = false;
-let dirty = false;
-export let barScale = 0;
 
 export function selectBar(selection?:string[]) {
   selected = selection?.length === 1 ? selection[0] : undefined;
-  void positionControls();
 }
 
 export function clearBars() {
   bars.clear();
-  barScale = 0;
   void positionControls();
 }
 
-// The viewport has no pan callback. Only poll screen coordinates for one selected HP token.
+// Only the invisible input targets use a popover. All visible parts, including
+// the two buttons, move with the attached token in Owlbear's own render loop.
 export async function positionControls() {
-  dirty = true;
   if (updating) return;
   updating = true;
   try {
-    while (dirty) {
-      dirty = false;
-      const id = selected;
-      const bar = id && bars.get(id);
-      if (!bar) {
-        if (openKey) await OBR.popover.close(POPOVER);
-        openKey = "";
-        continue;
-      }
-      const {x,y} = await OBR.viewport.transformPoint(bar.point);
-      if (selected !== id || bars.get(id) !== bar) continue;
-      const left = Math.round(x), top = Math.round(y);
-      const width = Math.max(58,Math.round(bar.width))+56;
-      const key = [id,left,top,width].join(":");
-      if (openKey === key) continue;
+    const id = selected;
+    const bar = id ? bars.get(id) : undefined;
+    if (!bar?.interactive || !id) {
       if (openKey) await OBR.popover.close(POPOVER);
       openKey = "";
-      await OBR.popover.open({
-        id:POPOVER,url:"/adjust.html?id="+encodeURIComponent(id),width,height:28,
-        anchorReference:"POSITION",anchorPosition:{left,top},
-        anchorOrigin:{horizontal:"CENTER",vertical:"BOTTOM"},
-        transformOrigin:{horizontal:"CENTER",vertical:"BOTTOM"},
-        hidePaper:true,disableClickAway:true,marginThreshold:0
-      });
-      openKey = key;
+      return;
     }
+    const [point,vw,vh] = await Promise.all([
+      OBR.viewport.transformPoint(bar.point), OBR.viewport.getWidth(), OBR.viewport.getHeight()
+    ]);
+    if (selected !== id || bars.get(id) !== bar) return;
+    const left = Math.round(point.x), top = Math.round(point.y + bar.bottom);
+    const width = bar.width + 2 * SIDE;
+    // Owlbear clamps popovers to screen edges. Never leave an invisible control
+    // over unrelated tokens when the tracked token has gone offscreen.
+    const fits = left >= width/2 && left + width/2 <= vw && top >= HEIGHT && top <= vh;
+    const key = fits ? [id,left,top,width].join(":") : "";
+    if (key === openKey) return;
+    if (openKey) await OBR.popover.close(POPOVER);
+    openKey = "";
+    if (!fits || selected !== id || bars.get(id) !== bar) return;
+    await OBR.popover.open({
+      id:POPOVER,url:"/adjust.html?id="+encodeURIComponent(id),width,height:HEIGHT,
+      anchorReference:"POSITION",anchorPosition:{left,top},
+      anchorOrigin:{horizontal:"CENTER",vertical:"BOTTOM"},
+      transformOrigin:{horizontal:"CENTER",vertical:"BOTTOM"},
+      hidePaper:true,disableClickAway:true,marginThreshold:0
+    });
+    openKey = key;
   } catch(e) { console.error("HP controls",e); }
   finally { updating = false; }
 }
 
-function labels(token:Item,h:Health,point:Vector2,width:number,scale:number,gm:boolean) {
-  const height = gm ? 26 : 16;
-  function part(dx:number,w:number,bg:string,text="",size=12) {
-    return buildLabel().plainText(text || " ").width(w).height(height).padding(0)
-      .fontFamily("Roboto").fontWeight(800).fontSize(size).lineHeight(1)
-      .textAlign("CENTER").textAlignVertical("MIDDLE")
-      .fillColor("#ffffff").strokeColor("#151422").strokeWidth(text ? 2 : 0)
-      .backgroundColor(bg || "#000000").backgroundOpacity(bg ? 1 : 0).cornerRadius(3)
-      .pointerWidth(0).pointerHeight(0).pointerDirection("DOWN")
-      .position({x:point.x+dx/scale,y:point.y}).minViewScale(1).maxViewScale(1)
-      .attachedTo(token.id).disableAttachmentBehavior(gm ? ["ROTATION","LOCKED","COPY","SCALE","VISIBLE"] :
-        ["ROTATION","LOCKED","COPY","SCALE"])
-      .visible(gm || token.visible).locked(true).disableHit(true).layer("TEXT")
-      .name("Token Health").metadata({[ID+"/counter"]:token.id})
-      .disableAutoZIndex(true).zIndex(text ? 103 : dx === 0 && bg === "#242236" ? 100 : 101).build();
-  }
-  const fill = width*h.hp/h.maxHp;
-  const pieces = [part(0,width,"#242236")];
-  if (fill > 0) pieces.push(part((fill-width)/2,fill,healthColor(h)));
-  if (gm) {
-    const font = Math.min(18,width/(String(h.hp).length*.65 + (String(h.maxHp).length+1)*.85 + .7));
-    const start = font*(String(h.hp).length*.32+.30);
-    const suffixWidth = width/2-start;
-    pieces.push(part(0,width,"",String(h.hp),font));
-    const suffix = part(start+suffixWidth/2,suffixWidth,"","/"+h.maxHp,font*.7);
-    suffix.text.style.textAlign = "LEFT";
-    pieces.push(suffix);
-  }
-  return pieces;
-}
-
 export async function reconcileBars(items:Item[],gm:boolean) {
   const wanted = new Set<string>();
-  const scale = await OBR.viewport.getScale();
+  let dpi = 0;
   for (const token of items) {
     if (token.layer !== "CHARACTER" || (!gm && !token.visible)) continue;
     const h = readHealth(token.metadata[HITS_KEY]);
     if (h?.mode !== "hp") continue;
     wanted.add(token.id);
-    const key = JSON.stringify([gm,scale,h,token.position,token.scale,token.rotation,token.lastModified]);
+    dpi ||= await OBR.scene.grid.getDpi();
+    const interactive = gm && selected === token.id;
+    const key = JSON.stringify([gm,interactive,dpi,h,token.position,token.scale,token.rotation,token.lastModified]);
     const old = bars.get(token.id);
     if (old?.key === key) continue;
     const bounds = await OBR.scene.items.getItemBounds([token.id]);
-    const point = {x:bounds.min.x+bounds.width/2,y:bounds.min.y+(h.offsetPx-5)/scale};
-    const width = bounds.width*scale;
-    if (!width) continue;
-    const parts = labels(token,h,point,width,scale,gm);
-    if (old && old.ids.length === parts.length) {
-      await OBR.scene.local.updateItems(old.ids, locals => {
+    const point = {x:bounds.min.x+bounds.width/2,y:bounds.min.y};
+    const width = barWidth(bounds.width,dpi);
+    const bottom = h.offsetPx - 5;
+    const parts = layout(width,h.hp,h.maxHp,healthColor(h),gm,interactive).map(part => {
+      const sx = part.width / PIXELS, sy = part.height / PIXELS;
+      const offset = {x:-part.left/sx,y:((HEIGHT+part.height)/2-bottom)/sy};
+      return buildBillboard(
+        {width:PIXELS,height:PIXELS,mime:"image/svg+xml",url:new URL("/health/"+part.asset+".svg",location.origin).href},
+        {dpi,offset}
+      ).position(point).scale({x:sx,y:sy}).minViewScale(1).maxViewScale(1)
+        .attachedTo(token.id).disableAttachmentBehavior(gm ? ["ROTATION","LOCKED","COPY","SCALE","VISIBLE"] :
+          ["ROTATION","LOCKED","COPY","SCALE"])
+        .visible(gm || token.visible).locked(true).disableHit(true).layer("TEXT")
+        .name("Token Health").metadata({[ID+"/counter"]:token.id})
+        .disableAutoZIndex(true).zIndex(100 + part.z).build();
+    });
+    // Keep the track and fill in place across selection and digit-count changes.
+    const ids = old?.ids.slice(0,parts.length) ?? [];
+    if (ids.length) {
+      await OBR.scene.local.updateItems(ids, locals => {
         for (const local of locals) {
-          const next = parts[old.ids.indexOf(local.id)];
-          Object.assign(local,{position:next.position,text:next.text,style:next.style});
+          const next = parts[ids.indexOf(local.id)];
+          const current = local as Billboard;
+          if (current.image.url !== next.image.url) current.image.url = next.image.url;
+          current.grid = next.grid;
+          current.scale = next.scale;
+          current.position = point;
+          current.zIndex = next.zIndex;
         }
       });
-      bars.set(token.id,{key,point,width,ids:old.ids});
-    } else {
-      if (old) await OBR.scene.local.deleteItems(old.ids);
-      await OBR.scene.local.addItems(parts);
-      bars.set(token.id,{key,point,width,ids:parts.map(p=>p.id)});
     }
+    if (old && old.ids.length > parts.length) await OBR.scene.local.deleteItems(old.ids.slice(parts.length));
+    const extra = parts.slice(ids.length);
+    if (extra.length) await OBR.scene.local.addItems(extra);
+    ids.push(...extra.map(p=>p.id));
+    bars.set(token.id,{key,point,width,bottom,ids,interactive});
   }
   for (const [id,bar] of bars) if (!wanted.has(id)) {
     await OBR.scene.local.deleteItems(bar.ids);
     bars.delete(id);
   }
-  barScale = bars.size ? scale : 0;
   await positionControls();
 }

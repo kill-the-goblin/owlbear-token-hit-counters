@@ -1,4 +1,4 @@
-import {selectBar} from "./bars";
+import {positionControls,selectBar} from "./bars";
 import OBR, { type ToolEvent } from "@owlbear-rodeo/sdk";
 import { clearCounters, scheduleCounterSync, setCounterDisplay, syncCounterViewport, tokenAtGridPoint, tokenForCounter } from "./counters";
 import { HITS_KEY, MENU_ID, MODE_ID, TOOL_ID, applyHp, encodeHealth, readHealth, readHits } from "./hits";
@@ -98,5 +98,6 @@ OBR.onReady(async () => {
     else void OBR.scene.items.getItems().then(scheduleCounterSync);
   });
   if (await OBR.scene.isReady()) scheduleCounterSync(await OBR.scene.items.getItems());
+  if (role === "GM") setInterval(() => { void positionControls(); }, 80);
   setInterval(() => { void syncCounterViewport(); }, 200);
 });
