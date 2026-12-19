@@ -1,6 +1,6 @@
 import {positionControls} from "./bars";
 import OBR, { type Item, type ToolEvent } from "@owlbear-rodeo/sdk";
-import { clearCounters, scheduleCounterSync, setCounterDisplay, syncCounterViewport, tokenAtGridPoint, tokenForCounter } from "./counters";
+import { clearCounters, scheduleCounterSync, setCounterDisplay, syncCounterViewport, syncPlayerBars, tokenAtGridPoint, tokenForCounter } from "./counters";
 import { HITS_KEY, MENU_ID, MODE_ID, TOOL_ID, applyHp, encodeHealth, readHealth, readHits } from "./hits";
 
 const pendingDeltas = new Map<string, number>();
@@ -126,4 +126,5 @@ OBR.onReady(async () => {
   if (await OBR.scene.isReady()) syncScene(await OBR.scene.items.getItems());
   if (role === "GM") setInterval(() => { void positionControls(); }, 40);
   setInterval(() => { void syncCounterViewport(); }, 200);
+  setInterval(() => { void syncPlayerBars(); }, 400);
 });

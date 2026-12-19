@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {readout,layout,translate,project,interpolate,DURATION} from "../src/barLayout.ts";
+import {readout,layout,translate,playerBarPosition,project,interpolate,DURATION} from "../src/barLayout.ts";
 
 test("map zoom scales bar, text and both click targets with a one-cell token",()=>{
   for (const dpi of [72,100,150,300]) {
@@ -120,4 +120,14 @@ test("remote movement preserves offsets and moves the control center with the ba
     const back=translate(moved,-25,-20);
     for (const k of Object.keys(start)) assert.ok(Math.abs(back[k]-start[k])<1e-8,k);
   }
+});
+
+test("player HP follows the latest GM position even with missing or duplicate moves",()=>{
+  const origin={x:100,y:200};
+  const bounds=layout(52,135,150,150,0,100,false);
+  for (const [x,y] of [[220,165],[220,165],[300,-120],[-60.5,30.25],[100,200]]) {
+    assert.deepEqual(playerBarPosition(origin,bounds,{x,y}),{x:x-48,y:y-65});
+  }
+  assert.equal(bounds.left,52);
+  assert.equal(bounds.top,135);
 });

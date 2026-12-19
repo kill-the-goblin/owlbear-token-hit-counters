@@ -1,4 +1,4 @@
-import {clearBars,reconcileBars} from "./bars";
+import {clearBars,reconcileBars,verifyPlayerBars} from "./bars";
 import OBR, { buildBillboard, buildLabel, type Billboard, type Image, type Item, type Label, type Vector2 } from "@owlbear-rodeo/sdk";
 import { AC_KEY, HITS_KEY, ID, readAC, readHits, type Hits } from "./hits";
 
@@ -88,6 +88,18 @@ export function scheduleCounterSync(items: Item[]): void {
   sceneItems = items;
   latestItems = items;
   if (!syncing) void syncCounters();
+}
+
+let checkingPlayers = false;
+export async function syncPlayerBars() {
+  if (display !== "PLAYER" || !sceneItems || syncing || checkingPlayers) return;
+  const snapshot = sceneItems;
+  checkingPlayers = true;
+  try {
+    await verifyPlayerBars(()=>sceneItems!==snapshot || syncing);
+  } catch (error) {
+    console.error("Player HP alignment",error);
+  } finally { checkingPlayers = false; }
 }
 
 let checkingScale = false;

@@ -42,6 +42,12 @@ export function translate(g:ReturnType<typeof layout>, dx:number, dy:number) {
     top:g.top+dy, labelY:g.labelY+dy, suffixX:g.suffixX+dx};
 }
 
+// The token's origin need not be the top-left corner of its visual bounds.
+type Point = {x:number,y:number};
+export function playerBarPosition(origin:Point, bounds:{left:number,top:number}, token:Point) {
+  return {x:bounds.left+(token.x-origin.x),y:bounds.top+(token.y-origin.y)};
+}
+
 // Only the HTML controls need projection into integer CSS pixels.
 export function project(g:ReturnType<typeof layout>, zoom:number) {
   const height = Math.round(g.height * zoom);
