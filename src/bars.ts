@@ -25,8 +25,7 @@ export function clearBars() {
 
 const controlId = (id:string) => ID + "/adjust/" + id;
 
-// The GM control surface stays mounted through HP edits. During camera motion
-// fall back to the attached bar until the new position is stable.
+// Reopened controls are transparent so camera motion keeps the attached readout.
 export async function positionControls() {
   if (positioning || (!open.size && !bars.size)) return;
   positioning = true;

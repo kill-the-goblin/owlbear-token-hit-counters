@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {layout,project,interpolate,DURATION} from "../src/barLayout.ts";
+import {readout,layout,project,interpolate,DURATION} from "../src/barLayout.ts";
 
 test("map zoom scales bar, text and both click targets with a one-cell token",()=>{
   for (const dpi of [72,100,150,300]) {
@@ -51,5 +51,17 @@ test("rapid damage and healing retarget the displayed width continuously",()=>{
     assert.ok(next>=Math.min(target,previous) && next<=Math.max(target,previous));
     assert.equal(interpolate(previous,target,DURATION),target);
     previous=next;
+  }
+});
+
+test("GM edit text uses the attached label anchors within pixel rounding",()=>{
+  for (const max of [9,76,100,14985]) for (const zoom of [.25,.5,.85,.99,1,1.01,1.33,3.5]) {
+    const g=layout(0,0,150,150,0,max);
+    const hit=project(g,zoom);
+    const width=hit.width-2*(hit.gap+hit.height);
+    const edit=readout(width,max,hit.height);
+    const nativeStart=(g.suffixX-g.suffixWidth/2-g.center)*zoom;
+    assert.ok(Math.abs(edit.suffixStart-nativeStart)<1);
+    assert.ok(Math.abs(edit.font-g.font*zoom)<.5);
   }
 });

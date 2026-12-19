@@ -38,14 +38,18 @@ function render(items:Item[]) {
   const value = String(h.hp);
   const suffix = "/\u00a0" + h.maxHp;
   if (maximum.textContent !== suffix) {
-    const {font} = readout(track.clientWidth,h.maxHp,track.clientHeight);
+    const {font,suffixStart} = readout(track.clientWidth,h.maxHp,track.clientHeight);
     track.style.fontSize = font + "px";
+    track.style.setProperty("--suffix-start",suffixStart + "px");
     maximum.textContent = suffix;
   }
-  // Mount at the saved width, including after a pan. Animate only later HP changes.
-  if (current) fill.classList.add("ready");
-  if (value !== current) count.textContent = value;
-  current = value;
+  // Mount transparent after every camera move, even on repeated scene events.
+  // Keep the same HTML surface for the entire run of HP edits until the next move.
+  if (value !== current) {
+    if (current) track.classList.add("editing");
+    count.textContent = value;
+    current = value;
+  }
   fill.style.transform = "scaleX(" + h.hp/h.maxHp + ")";
   fill.style.backgroundColor = healthColor(h);
   if (document.activeElement !== field) field.value = current;
