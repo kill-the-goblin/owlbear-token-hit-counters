@@ -1,6 +1,11 @@
 import OBR,{type Item} from "@owlbear-rodeo/sdk";
-import {HITS_KEY,applyHp,encodeHealth,readHealth} from "./hits";
+import {HITS_KEY,applyHp,encodeHealth,healthColor,readHealth} from "./hits";
+import {readout} from "./barLayout";
 
+const track = document.querySelector("label")!;
+const fill = document.querySelector<HTMLElement>(".fill")!;
+const count = document.querySelector("strong")!;
+const maximum = document.querySelector("small")!;
 const id = new URLSearchParams(location.search).get("id")!;
 const field = document.querySelector("input")!;
 let queue = Promise.resolve();
@@ -28,7 +33,19 @@ function render(items:Item[]) {
   const h = readHealth(items.find(i=>i.id===id)?.metadata[HITS_KEY]);
   document.body.hidden = h?.mode !== "hp";
   if (h?.mode !== "hp") {stop();return;}
-  current = String(h.hp);
+  const value = String(h.hp);
+  const suffix = "/\u00a0" + h.maxHp;
+  if (maximum.textContent !== suffix) {
+    const {font} = readout(track.clientWidth,h.maxHp);
+    track.style.fontSize = font + "px";
+    maximum.textContent = suffix;
+  }
+  // Mount at the saved width, including after a pan. Animate only later HP changes.
+  if (current) fill.classList.add("ready");
+  if (value !== current) count.textContent = value;
+  current = value;
+  fill.style.transform = "scaleX(" + h.hp/h.maxHp + ")";
+  fill.style.backgroundColor = healthColor(h);
   if (document.activeElement !== field) field.value = current;
 }
 

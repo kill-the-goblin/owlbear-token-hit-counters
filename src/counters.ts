@@ -90,10 +90,15 @@ export function scheduleCounterSync(items: Item[]): void {
   if (!syncing) void syncCounters();
 }
 
+let checkingScale = false;
 export async function syncCounterViewport(): Promise<void> {
-  if (!sceneItems) return;
+  if (!sceneItems || checkingScale || syncing) return;
   if (!barScale && ![...counters.values()].some(counter => counter.kind === "LABEL" || counter.labelId)) return;
-  const viewScale = await OBR.viewport.getScale();
+  checkingScale = true;
+  let viewScale:number;
+  try { viewScale = await OBR.viewport.getScale(); }
+  finally { checkingScale = false; }
+  if (!sceneItems) return;
   if ((barScale && barScale !== viewScale) || [...counters.values()].some((counter) => (counter.kind === "LABEL" || counter.labelId) && counter.viewScale !== viewScale)) {
     scheduleCounterSync(sceneItems);
   }

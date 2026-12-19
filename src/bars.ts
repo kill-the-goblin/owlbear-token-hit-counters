@@ -27,8 +27,8 @@ export function clearBars() {
 
 const controlId = (id:string) => ID + "/adjust/" + id;
 
-// Only input targets are popovers. Give every GM bar its own target and
-// wait for a stable camera position before mounting a new iframe during pans.
+// The GM control surface stays mounted through HP edits. During camera motion
+// fall back to the attached bar until the new position is stable.
 export async function positionControls() {
   if (positioning || (!open.size && !bars.size)) return;
   positioning = true;
@@ -82,8 +82,8 @@ function makeBar(token:Item,g:Geometry,h:Health,gm:boolean,dpi:number,zoom:numbe
   const buttonScale = HEIGHT/PIXELS;
   function sprite(name:string,x:number,level:number) {
     const button = level===2;
-    const sx = button ? buttonScale : g.width/PIXELS;
-    const sy = button ? buttonScale : g.sceneHeight/PIXELS;
+    const sx = button ? buttonScale : g.screenWidth/PIXELS;
+    const sy = g.screenHeight/PIXELS;
     const offset = {x:button ? (name==="minus" ? SIDE : -2)/sx : 0,
       y:PIXELS*(1-g.bottom/HEIGHT)};
     const builder = buildBillboard({width:PIXELS,height:PIXELS,mime:"image/svg+xml",url:asset(name)},
@@ -92,15 +92,14 @@ function makeBar(token:Item,g:Geometry,h:Health,gm:boolean,dpi:number,zoom:numbe
       .visible(true).locked(true).disableHit(true).layer("TEXT")
       .name("Token Health").metadata({[ID+"/counter"]:token.id})
       .disableAutoZIndex(true).zIndex(100+level);
-    // Clamp the bar to scene coordinates so its edges follow the token even mid-zoom.
-    if (!button) builder.minViewScale(1).maxViewScale(1);
+    // Native screen scaling keeps both layers 26 px tall between zoom events.
     const prior = level === 0 ? old?.track : level === 1 ? old?.fill : old?.controls[name === "minus" ? 0 : 1];
     if (prior) builder.id(prior.id);
     return builder.build();
   }
   function number(text:string,x:number,width:number,size:number,align:"CENTER"|"LEFT") {
     const builder = buildLabel().plainText(text).width(width).height(HEIGHT).padding(0)
-      .fontFamily("Roboto").fontWeight(800).fontSize(size).lineHeight(1)
+      .fontFamily("Roboto").fontWeight(align==="CENTER" ? 800 : 400).fontSize(size).lineHeight(1)
       .textAlign(align).textAlignVertical("MIDDLE").fillColor("#ffffff")
       .strokeColor("#211d30").strokeWidth(1.5).backgroundOpacity(0)
       .pointerWidth(0).pointerHeight(0).pointerDirection("DOWN")
@@ -118,7 +117,7 @@ function makeBar(token:Item,g:Geometry,h:Health,gm:boolean,dpi:number,zoom:numbe
   fill.visible = fraction>0;
   const controls = gm ? [sprite("minus",g.left,2),sprite("plus",g.right,2)] : [];
   const labels = gm ? [number(String(h.hp),g.center,g.screenWidth,g.font,"CENTER"),
-    number("/"+h.maxHp,g.suffixX,g.suffixWidth,g.font*.7,"LEFT")] : [];
+    number("/\u00a0"+h.maxHp,g.suffixX,g.suffixWidth,g.font*.7,"LEFT")] : [];
   return {geometryKey,geometry:g,gm,zoom,track,fill,controls,labels,
     shown:fraction,target:fraction,from:fraction,started:0};
 }
@@ -136,7 +135,7 @@ async function paint() {
     for (const b of bars.values()) {
       if (b.shown===b.target) continue;
       const value = interpolate(b.from,b.target,now-b.started);
-      changes.set(b.fill.id,value*b.geometry.width/PIXELS);
+      changes.set(b.fill.id,value*b.geometry.screenWidth/PIXELS);
       fills.push(b.fill);
       b.shown = value;
     }
@@ -172,7 +171,7 @@ async function updateHealth(b:Bar,h:Health) {
   }
   // Change the current label in place. The max, track and buttons never need a redraw here.
   if (b.labels[0] && b.labels[0].text.plainText!==text) {
-    await OBR.scene.local.updateItems([structuredClone(b.labels[0])],([label])=>{label.text.plainText=text;});
+    await OBR.scene.local.updateItems([structuredClone(b.labels[0])],([label])=>{label.text.plainText=text;},true);
     b.labels[0].text.plainText = text;
   }
   if (b.fill.image.url!==url) {
@@ -184,6 +183,7 @@ async function updateHealth(b:Bar,h:Health) {
 export async function reconcileBars(items:Item[],gm:boolean) {
   const epoch = generation;
   const wanted = new Set<string>();
+  const resizing:Bar[] = [];
   let dpi = 0, zoom = 0;
   for (const token of items) {
     if (token.layer!=="CHARACTER" || (!gm && !token.visible)) continue;
@@ -203,6 +203,14 @@ export async function reconcileBars(items:Item[],gm:boolean) {
       : await OBR.scene.items.getItemBounds([token.id]);
     if (epoch!==generation) return;
     const g = layout(bounds.min.x,bounds.min.y,bounds.width,zoom,h.offsetPx,h.maxHp);
+    if (old?.geometryKey===key && old.target===h.hp/h.maxHp) {
+      // On zoom only the horizontal scale and text layout change. Preserve any
+      // animation in progress and batch all token widths into a single SDK call.
+      resizing.push(old);
+      old.geometry = g;
+      old.zoom = zoom;
+      continue;
+    }
     const next = makeBar(token,g,h,gm,dpi,zoom,key,old);
     const parts = pieces(next);
     if (old) {
@@ -222,6 +230,31 @@ export async function reconcileBars(items:Item[],gm:boolean) {
     } else await OBR.scene.local.addItems(parts);
     if (epoch!==generation) return;
     bars.set(token.id,next);
+  }
+  if (resizing.length) {
+    const before = structuredClone(resizing.flatMap(b=>[b.track,b.fill,...b.labels]));
+    for (const b of resizing) {
+      const g = b.geometry;
+      b.track.scale.x = g.screenWidth/PIXELS;
+      b.fill.scale.x = b.track.scale.x * (b.shown || 1);
+      b.labels.forEach((label,i)=>{
+        label.position = {x:i ? g.suffixX : g.center,y:g.labelY};
+        label.text.width = i ? g.suffixWidth : g.screenWidth;
+        label.text.style.fontSize = i ? g.font*.7 : g.font;
+      });
+    }
+    const after = resizing.flatMap(b=>[b.track,b.fill,...b.labels]);
+    await OBR.scene.local.updateItems(before,locals=>{
+      locals.forEach((item,i)=>{
+        const next = after[i];
+        if (item.type==="BILLBOARD") item.scale.x = next.scale.x;
+        else if (item.type==="LABEL" && next.type==="LABEL") {
+          item.position = {...next.position};
+          item.text.width = next.text.width;
+          item.text.style.fontSize = next.text.style.fontSize;
+        }
+      });
+    },true);
   }
   for (const [id,bar] of bars) if (!wanted.has(id)) {
     await OBR.scene.local.deleteItems(pieces(bar).map(item=>item.id));

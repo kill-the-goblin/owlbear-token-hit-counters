@@ -9,10 +9,21 @@ test("track edges match the token with no screen minimum or cap",()=>{
     assert.equal(g.screenWidth,width*zoom);
     assert.equal(g.left,11);
     assert.equal(g.right,11+width);
-    assert.ok(Math.abs(g.sceneHeight*zoom-HEIGHT)<1e-6);
+    assert.equal(g.screenHeight,26);
     assert.equal(SIDE-HEIGHT,2);
     assert.ok(g.suffixWidth>0);
     assert.ok(Math.abs((g.right-g.suffixX)*zoom-g.suffixWidth/2)<1e-6);
+  }
+});
+
+test("readout reserves space on both sides of the slash even at narrow widths",()=>{
+  for (const max of [9,10,76,100,14985]) for (const width of [25,38,60,100,300]) {
+    const g=layout(0,0,width,1,0,max);
+    const digits=String(max).length;
+    const currentHalf=digits*.31*g.font;
+    const suffixStart=width/2-g.suffixWidth;
+    assert.ok(suffixStart-currentHalf>=.2*g.font);
+    assert.ok(g.suffixWidth>=(digits*.6+.56)*g.font*.7);
   }
 });
 

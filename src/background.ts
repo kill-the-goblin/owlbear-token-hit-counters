@@ -96,6 +96,6 @@ OBR.onReady(async () => {
     else void OBR.scene.items.getItems().then(scheduleCounterSync);
   });
   if (await OBR.scene.isReady()) scheduleCounterSync(await OBR.scene.items.getItems());
-  if (role === "GM") setInterval(() => { void positionControls(); }, 80);
-  setInterval(() => { void syncCounterViewport(); }, 200);
+  if (role === "GM") setInterval(() => { void positionControls(); }, 40);
+  setInterval(() => { void syncCounterViewport(); }, 32);
 });
