@@ -1,117 +1,232 @@
-import OBR, {buildBillboard, type Billboard, type Item, type Vector2} from "@owlbear-rodeo/sdk";
-import {HITS_KEY, ID, healthColor, readHealth} from "./hits";
-import {barWidth, HEIGHT, layout, SIDE} from "./barLayout";
+import OBR, {buildBillboard,buildLabel,type Billboard,type Label,type Item} from "@owlbear-rodeo/sdk";
+import {HITS_KEY,ID,healthColor,readHealth,type Health} from "./hits";
+import {HEIGHT,SIDE,layout,interpolate} from "./barLayout";
 
-const POPOVER = ID + "/adjust";
 const PIXELS = 208;
-type Bar = {key:string; ids:string[]; point:Vector2; width:number; bottom:number; interactive:boolean};
+type Geometry = ReturnType<typeof layout>;
+type Bar = {
+  geometryKey:string; geometry:Geometry; zoom:number; gm:boolean;
+  track:Billboard; fill:Billboard; controls:Billboard[]; labels:Label[];
+  from:number; shown:number; target:number; started:number;
+};
 const bars = new Map<string,Bar>();
-let selected: string | undefined;
-let openKey = "";
-let updating = false;
-
-export function selectBar(selection?:string[]) {
-  selected = selection?.length === 1 ? selection[0] : undefined;
-}
+const open = new Map<string,string>();
+const pending = new Map<string,string>();
+let positioning = false;
+let painting = false;
+let generation = 0;
+export let barScale = 0;
 
 export function clearBars() {
+  generation++;
   bars.clear();
+  barScale = 0;
+  pending.clear();
   void positionControls();
 }
 
-// Only the invisible input targets use a popover. All visible parts, including
-// the two buttons, move with the attached token in Owlbear's own render loop.
+const controlId = (id:string) => ID + "/adjust/" + id;
+
+// Only input targets are popovers. Give every GM bar its own target and
+// wait for a stable camera position before mounting a new iframe during pans.
 export async function positionControls() {
-  if (updating) return;
-  updating = true;
+  if (positioning || (!open.size && !bars.size)) return;
+  positioning = true;
   try {
-    const id = selected;
-    const bar = id ? bars.get(id) : undefined;
-    if (!bar?.interactive || !id) {
-      if (openKey) await OBR.popover.close(POPOVER);
-      openKey = "";
-      return;
+    const active = [...bars].filter(([,b])=>b.gm);
+    const [vw,vh,points] = active.length ? await Promise.all([
+      OBR.viewport.getWidth(), OBR.viewport.getHeight(),
+      Promise.all(active.map(([,b])=>OBR.viewport.transformPoint({x:b.geometry.center,y:b.geometry.top})))
+    ]) : [0,0,[]] as const;
+    const wanted = new Set(active.map(([id])=>id));
+    for (const id of pending.keys()) if (!wanted.has(id)) pending.delete(id);
+    for (const id of open.keys()) if (!wanted.has(id)) {
+      await OBR.popover.close(controlId(id));
+      open.delete(id);
     }
-    const [point,vw,vh] = await Promise.all([
-      OBR.viewport.transformPoint(bar.point), OBR.viewport.getWidth(), OBR.viewport.getHeight()
-    ]);
-    if (selected !== id || bars.get(id) !== bar) return;
-    const left = Math.round(point.x), top = Math.round(point.y + bar.bottom);
-    const width = bar.width + 2 * SIDE;
-    // Owlbear clamps popovers to screen edges. Never leave an invisible control
-    // over unrelated tokens when the tracked token has gone offscreen.
-    const fits = left >= width/2 && left + width/2 <= vw && top >= HEIGHT && top <= vh;
-    const key = fits ? [id,left,top,width].join(":") : "";
-    if (key === openKey) return;
-    if (openKey) await OBR.popover.close(POPOVER);
-    openKey = "";
-    if (!fits || selected !== id || bars.get(id) !== bar) return;
-    await OBR.popover.open({
-      id:POPOVER,url:"/adjust.html?id="+encodeURIComponent(id),width,height:HEIGHT,
-      anchorReference:"POSITION",anchorPosition:{left,top},
-      anchorOrigin:{horizontal:"CENTER",vertical:"BOTTOM"},
-      transformOrigin:{horizontal:"CENTER",vertical:"BOTTOM"},
-      hidePaper:true,disableClickAway:true,marginThreshold:0
-    });
-    openKey = key;
+    await Promise.all(active.map(async ([id,bar],index)=>{
+      if (bars.get(id)!==bar) return;
+      const g = bar.geometry;
+      const left = Math.round(points[index].x), top = Math.round(points[index].y+g.bottom);
+      const width = Math.round(g.screenWidth)+2*SIDE;
+      const fits = left>=width/2 && left+width/2<=vw && top>=HEIGHT && top<=vh;
+      const key = fits ? [left,top,width].join(":") : "";
+      if (key && open.get(id)===key) return;
+      const moving = pending.has(id) || open.has(id);
+      const stable = pending.get(id)===key;
+      pending.set(id,key);
+      if (open.has(id)) {
+        await OBR.popover.close(controlId(id));
+        open.delete(id);
+      }
+      if (!fits || (moving && !stable) || bars.get(id)!==bar) return;
+      await OBR.popover.open({
+        id:controlId(id),url:"/adjust.html?id="+encodeURIComponent(id),width,height:HEIGHT,
+        anchorReference:"POSITION",anchorPosition:{left,top},
+        anchorOrigin:{horizontal:"CENTER",vertical:"BOTTOM"},
+        transformOrigin:{horizontal:"CENTER",vertical:"BOTTOM"},
+        hidePaper:true,disableClickAway:true,marginThreshold:0
+      });
+      open.set(id,key);
+    }));
   } catch(e) { console.error("HP controls",e); }
-  finally { updating = false; }
+  finally { positioning = false; }
+}
+
+function asset(name:string) {
+  return new URL("/health/"+name+".svg",location.origin).href;
+}
+
+function makeBar(token:Item,g:Geometry,h:Health,gm:boolean,dpi:number,zoom:number,geometryKey:string,old?:Bar):Bar {
+  const fraction = h.hp/h.maxHp;
+  const buttonScale = HEIGHT/PIXELS;
+  function sprite(name:string,x:number,level:number) {
+    const button = level===2;
+    const sx = button ? buttonScale : g.width/PIXELS;
+    const sy = button ? buttonScale : g.sceneHeight/PIXELS;
+    const offset = {x:button ? (name==="minus" ? SIDE : -2)/sx : 0,
+      y:PIXELS*(1-g.bottom/HEIGHT)};
+    const builder = buildBillboard({width:PIXELS,height:PIXELS,mime:"image/svg+xml",url:asset(name)},
+      {dpi,offset}).position({x,y:g.top}).scale({x:sx,y:sy})
+      .attachedTo(token.id).disableAttachmentBehavior(["ROTATION","LOCKED","COPY","SCALE","VISIBLE"])
+      .visible(true).locked(true).disableHit(true).layer("TEXT")
+      .name("Token Health").metadata({[ID+"/counter"]:token.id})
+      .disableAutoZIndex(true).zIndex(100+level);
+    // Clamp the bar to scene coordinates so its edges follow the token even mid-zoom.
+    if (!button) builder.minViewScale(1).maxViewScale(1);
+    const prior = level === 0 ? old?.track : level === 1 ? old?.fill : old?.controls[name === "minus" ? 0 : 1];
+    if (prior) builder.id(prior.id);
+    return builder.build();
+  }
+  function number(text:string,x:number,width:number,size:number,align:"CENTER"|"LEFT") {
+    const builder = buildLabel().plainText(text).width(width).height(HEIGHT).padding(0)
+      .fontFamily("Roboto").fontWeight(800).fontSize(size).lineHeight(1)
+      .textAlign(align).textAlignVertical("MIDDLE").fillColor("#ffffff")
+      .strokeColor("#211d30").strokeWidth(1.5).backgroundOpacity(0)
+      .pointerWidth(0).pointerHeight(0).pointerDirection("DOWN")
+      .position({x,y:g.labelY}).attachedTo(token.id)
+      .disableAttachmentBehavior(["ROTATION","LOCKED","COPY","SCALE","VISIBLE"])
+      .locked(true).disableHit(true).layer("TEXT").disableAutoZIndex(true).zIndex(103)
+      .name("Token HP").metadata({[ID+"/counter"]:token.id});
+    const prior = old?.labels[align === "CENTER" ? 0 : 1];
+    if (prior) builder.id(prior.id);
+    return builder.build();
+  }
+  const track = sprite("track",g.left,0);
+  const fill = sprite(healthColor(h).slice(1),g.left,1);
+  fill.scale.x *= fraction || 1;
+  fill.visible = fraction>0;
+  const controls = gm ? [sprite("minus",g.left,2),sprite("plus",g.right,2)] : [];
+  const labels = gm ? [number(String(h.hp),g.center,g.screenWidth,g.font,"CENTER"),
+    number("/"+h.maxHp,g.suffixX,g.suffixWidth,g.font*.7,"LEFT")] : [];
+  return {geometryKey,geometry:g,gm,zoom,track,fill,controls,labels,
+    shown:fraction,target:fraction,from:fraction,started:0};
+}
+
+function pieces(b:Bar) { return [b.track,b.fill,...b.controls,...b.labels]; }
+
+// Coalesce animation frames and never queue stale intermediate widths behind a slow SDK call.
+async function paint() {
+  if (painting) return;
+  painting = true;
+  try {
+    const now = performance.now();
+    const changes = new Map<string,number>();
+    const fills:Billboard[] = [];
+    for (const b of bars.values()) {
+      if (b.shown===b.target) continue;
+      const value = interpolate(b.from,b.target,now-b.started);
+      changes.set(b.fill.id,value*b.geometry.width/PIXELS);
+      fills.push(b.fill);
+      b.shown = value;
+    }
+    if (!fills.length) return;
+    await OBR.scene.local.updateItems(structuredClone(fills),items=>{
+      for (const item of items) {
+        const width = changes.get(item.id)!;
+        item.visible = width>0;
+        if (width>0) item.scale.x = width;
+      }
+    },true);
+    for (const fill of fills) {
+      const width = changes.get(fill.id)!;
+      fill.visible = width>0;
+      if (width>0) fill.scale.x = width;
+    }
+  } catch(e) { console.error("HP fill",e); }
+  finally {
+    if ([...bars.values()].some(b=>b.shown!==b.target)) {
+      window.setTimeout(()=>{ painting = false; void paint(); },16);
+    } else painting = false;
+  }
+}
+
+async function updateHealth(b:Bar,h:Health) {
+  const text = String(h.hp), url = asset(healthColor(h).slice(1));
+  const target = h.hp/h.maxHp;
+  if (target!==b.target) {
+    b.from = b.shown;
+    b.started = performance.now();
+    b.target = target;
+    void paint();
+  }
+  // Change the current label in place. The max, track and buttons never need a redraw here.
+  if (b.labels[0] && b.labels[0].text.plainText!==text) {
+    await OBR.scene.local.updateItems([structuredClone(b.labels[0])],([label])=>{label.text.plainText=text;});
+    b.labels[0].text.plainText = text;
+  }
+  if (b.fill.image.url!==url) {
+    await OBR.scene.local.updateItems([structuredClone(b.fill)],([fill])=>{fill.image.url=url;});
+    b.fill.image.url = url;
+  }
 }
 
 export async function reconcileBars(items:Item[],gm:boolean) {
+  const epoch = generation;
   const wanted = new Set<string>();
-  let dpi = 0;
+  let dpi = 0, zoom = 0;
   for (const token of items) {
-    if (token.layer !== "CHARACTER" || (!gm && !token.visible)) continue;
+    if (token.layer!=="CHARACTER" || (!gm && !token.visible)) continue;
     const h = readHealth(token.metadata[HITS_KEY]);
-    if (h?.mode !== "hp") continue;
-    wanted.add(token.id);
-    dpi ||= await OBR.scene.grid.getDpi();
-    const interactive = gm && selected === token.id;
-    const key = JSON.stringify([gm,interactive,dpi,h,token.position,token.scale,token.rotation,token.lastModified]);
+    if (h?.mode!=="hp") continue;
+    if (!dpi) [dpi,zoom] = await Promise.all([OBR.scene.grid.getDpi(),OBR.viewport.getScale()]);
+    if (epoch!==generation) return;
+    const key = JSON.stringify([gm,dpi,h.maxHp,h.offsetPx,token.position,token.scale,token.rotation,
+      token.type==="IMAGE" && "image" in token && token.image, "grid" in token && token.grid]);
     const old = bars.get(token.id);
-    if (old?.key === key) continue;
-    const bounds = await OBR.scene.items.getItemBounds([token.id]);
-    const point = {x:bounds.min.x+bounds.width/2,y:bounds.min.y};
-    const width = barWidth(bounds.width,dpi);
-    const bottom = h.offsetPx - 5;
-    const parts = layout(width,h.hp,h.maxHp,healthColor(h),gm,interactive).map(part => {
-      const sx = part.width / PIXELS, sy = part.height / PIXELS;
-      const offset = {x:-part.left/sx,y:((HEIGHT+part.height)/2-bottom)/sy};
-      return buildBillboard(
-        {width:PIXELS,height:PIXELS,mime:"image/svg+xml",url:new URL("/health/"+part.asset+".svg",location.origin).href},
-        {dpi,offset}
-      ).position(point).scale({x:sx,y:sy})
-        .attachedTo(token.id).disableAttachmentBehavior(gm ? ["ROTATION","LOCKED","COPY","SCALE","VISIBLE"] :
-          ["ROTATION","LOCKED","COPY","SCALE"])
-        .visible(gm || token.visible).locked(true).disableHit(true).layer("TEXT")
-        .name("Token Health").metadata({[ID+"/counter"]:token.id})
-        .disableAutoZIndex(true).zIndex(100 + part.z).build();
-    });
-    // Keep the track and fill in place across selection and digit-count changes.
-    const ids = old?.ids.slice(0,parts.length) ?? [];
-    if (ids.length) {
-      await OBR.scene.local.updateItems(ids, locals => {
-        for (const local of locals) {
-          const next = parts[ids.indexOf(local.id)];
-          const current = local as Billboard;
-          if (current.image.url !== next.image.url) current.image.url = next.image.url;
-          current.grid = next.grid;
-          current.scale = next.scale;
-          current.position = point;
-          current.zIndex = next.zIndex;
-        }
-      });
+    wanted.add(token.id);
+    if (old?.geometryKey===key && old.zoom===zoom) {
+      await updateHealth(old,h);
+      continue;
     }
-    if (old && old.ids.length > parts.length) await OBR.scene.local.deleteItems(old.ids.slice(parts.length));
-    const extra = parts.slice(ids.length);
-    if (extra.length) await OBR.scene.local.addItems(extra);
-    ids.push(...extra.map(p=>p.id));
-    bars.set(token.id,{key,point,width,bottom,ids,interactive});
+    const bounds = old?.geometryKey===key ? {min:{x:old.geometry.left,y:old.geometry.top},width:old.geometry.width}
+      : await OBR.scene.items.getItemBounds([token.id]);
+    if (epoch!==generation) return;
+    const g = layout(bounds.min.x,bounds.min.y,bounds.width,zoom,h.offsetPx,h.maxHp);
+    const next = makeBar(token,g,h,gm,dpi,zoom,key,old);
+    const parts = pieces(next);
+    if (old) {
+      const previous = pieces(old);
+      await OBR.scene.local.updateItems(structuredClone(previous),locals=>{
+        locals.forEach((item,i)=>{
+          const replacement = structuredClone(parts[i]);
+          item.position = replacement.position;
+          item.scale = replacement.scale;
+          if (item.type==="BILLBOARD" && replacement.type==="BILLBOARD") {
+            item.grid = replacement.grid;
+            item.visible = replacement.visible;
+            if (item.image.url!==replacement.image.url) item.image = replacement.image;
+          } else if (item.type==="LABEL" && replacement.type==="LABEL") item.text = replacement.text;
+        });
+      });
+    } else await OBR.scene.local.addItems(parts);
+    if (epoch!==generation) return;
+    bars.set(token.id,next);
   }
   for (const [id,bar] of bars) if (!wanted.has(id)) {
-    await OBR.scene.local.deleteItems(bar.ids);
+    await OBR.scene.local.deleteItems(pieces(bar).map(item=>item.id));
     bars.delete(id);
   }
-  await positionControls();
+  barScale = zoom;
+  void positionControls();
 }

@@ -9,8 +9,7 @@ let timer = 0;
 
 function change(value:string) {
   queue = queue.then(async () => {
-    const selection = await OBR.player.getSelection();
-    if (selection?.length !== 1 || selection[0] !== id || await OBR.player.getRole() !== "GM") return;
+    if (await OBR.player.getRole() !== "GM") return;
     await OBR.scene.items.updateItems([id],items => {
       for (const item of items) {
         if (item.layer !== "CHARACTER") continue;

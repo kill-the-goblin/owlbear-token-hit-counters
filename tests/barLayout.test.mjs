@@ -1,34 +1,28 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {existsSync} from "node:fs";
-import {barWidth, layout, HEIGHT} from "../src/barLayout.ts";
-import {healthColor} from "../src/hits.ts";
+import {layout,interpolate,HEIGHT,SIDE,DURATION} from "../src/barLayout.ts";
 
-test("bar matches token size in grid cells, with a legible minimum",()=>{
-  for (const dpi of [72,100,150,300]) {
-    assert.equal(barWidth(dpi,dpi),100);
-    assert.equal(barWidth(dpi*2,dpi),200);
-    assert.equal(barWidth(dpi*.25,dpi),58);
+test("track edges match the token with no screen minimum or cap",()=>{
+  for (const zoom of [.1,.25,.5,1,1.25,3.5]) for (const width of [37.5,100,150,300,600]) {
+    const g = layout(11,70,width,zoom,0,100);
+    assert.equal(g.width,width);
+    assert.equal(g.screenWidth,width*zoom);
+    assert.equal(g.left,11);
+    assert.equal(g.right,11+width);
+    assert.ok(Math.abs(g.sceneHeight*zoom-HEIGHT)<1e-6);
+    assert.equal(SIDE-HEIGHT,2);
+    assert.ok(g.suffixWidth>0);
+    assert.ok(Math.abs((g.right-g.suffixX)*zoom-g.suffixWidth/2)<1e-6);
   }
 });
 
-test("selection adds only controls, players receive a track and colored fill without numeric sprites",()=>{
-  for (const width of [58,100,200]) for (const hp of [0,1,25,50,60,75,99,100]) {
-    const args = [width,hp,100,healthColor({hp,maxHp:100})];
-    const player = layout(...args,false,true);
-    const gm = layout(...args,true,false);
-    const selected = layout(...args,true,true);
-    assert.deepEqual(selected.slice(0,-2),gm);
-    assert.deepEqual(selected.slice(-2).map(p=>p.asset),["minus","plus"]);
-    assert.deepEqual(gm.slice(0,player.length),player);
-    assert.equal(player.length,hp ? 2 : 1);
-    assert.equal(player[0].width,width);
-    assert.equal(player[0].height,HEIGHT);
-    if(hp) {
-      assert.equal(player[1].width,width*hp/100);
-      assert.equal(player[1].left,-width/2);
-      assert.equal(player[1].asset,args[3].slice(1));
-    }
-    for(const p of selected) assert.ok(existsSync(new URL("../public/health/"+p.asset+".svg",import.meta.url)));
+test("rapid damage and healing retarget the displayed width continuously",()=>{
+  let previous=1;
+  for(const target of [.8,.7,.6,.5,.4,0,.3,1]){
+    assert.equal(interpolate(previous,target,0),previous);
+    const next=interpolate(previous,target,35);
+    assert.ok(next>=Math.min(target,previous) && next<=Math.max(target,previous));
+    assert.equal(interpolate(previous,target,DURATION),target);
+    previous=next;
   }
 });

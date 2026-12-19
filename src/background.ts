@@ -1,4 +1,4 @@
-import {positionControls,selectBar} from "./bars";
+import {positionControls} from "./bars";
 import OBR, { type ToolEvent } from "@owlbear-rodeo/sdk";
 import { clearCounters, scheduleCounterSync, setCounterDisplay, syncCounterViewport, tokenAtGridPoint, tokenForCounter } from "./counters";
 import { HITS_KEY, MENU_ID, MODE_ID, TOOL_ID, applyHp, encodeHealth, readHealth, readHits } from "./hits";
@@ -64,7 +64,6 @@ OBR.onReady(async () => {
   setCounterDisplay(role);
 
   if (role === "GM") {
-    selectBar(await OBR.player.getSelection());
     await OBR.contextMenu.create({
       id: MENU_ID,
       icons: [{ icon: "/icon.svg", label: "Token Health", filter: {
@@ -88,8 +87,7 @@ OBR.onReady(async () => {
   }
 
   OBR.scene.items.onChange(scheduleCounterSync);
-  OBR.player.onChange(async player => {
-    selectBar(player.role === "GM" ? player.selection : undefined);
+  OBR.player.onChange(async () => {
     setCounterDisplay(await OBR.player.getRole());
     if (await OBR.scene.isReady()) scheduleCounterSync(await OBR.scene.items.getItems());
   });
