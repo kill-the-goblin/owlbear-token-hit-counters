@@ -22,7 +22,7 @@ Players see a single continuous bar at the same width and offset, with a visible
 
 At Offset 0, the grid's bottom edge sits 5 px above the token. New counters show Offset 0, and existing counters keep their saved Offset values; the grid and player bar both render 5 px higher than before. The compact bottom menu row shows Offset [value], then HP / Box [value] and current/total, with a 14 px gap before HP / Box. Offset moves the grid up (negative) or down (positive) by a fixed screen-pixel distance. HP / Box accepts 1–999 and defaults to 5 for new counters. Existing counters keep their saved value; older counters without the field continue to use 1. It multiplies the remaining and maximum box counts for the displayed current and total HP. The number of boxes changed by a click stays one. These settings belong to each token and remain when its hit count changes.
 
-The GM presses **C** to activate the Token Health tool on the right toolbar. Click the grid to spend one hit, or Shift-click to restore one. Press **W** to return to Owlbear's Move tool. The count stays between zero and its configured maximum. Players cannot edit hits through the extension.
+The Token Health toolbar button and **C** shortcut appear for the GM only while the scene contains a Character using Hits. The GM presses **C** to activate the Token Health tool on the right toolbar. Click the grid to spend one hit, or Shift-click to restore one. Press **W** to return to Owlbear's Move tool. The count stays between zero and its configured maximum. Players cannot edit hits through the extension.
 
 ## Development
 

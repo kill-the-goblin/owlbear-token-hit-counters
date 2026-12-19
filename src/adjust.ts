@@ -38,9 +38,10 @@ function render(items:Item[]) {
   const value = String(h.hp);
   const suffix = "/\u00a0" + h.maxHp;
   if (maximum.textContent !== suffix) {
-    const {font,suffixStart} = readout(track.clientWidth,h.maxHp,track.clientHeight);
+    const {font,suffixFont,suffixStart} = readout(track.clientWidth,h.maxHp,track.clientHeight);
     track.style.fontSize = font + "px";
     track.style.setProperty("--suffix-start",suffixStart + "px");
+    maximum.style.fontSize = suffixFont + "px";
     maximum.textContent = suffix;
   }
   // Mount transparent after every camera move, even on repeated scene events.

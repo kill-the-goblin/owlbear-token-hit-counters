@@ -1,5 +1,5 @@
 import {positionControls} from "./bars";
-import OBR, { type ToolEvent } from "@owlbear-rodeo/sdk";
+import OBR, { type Item, type ToolEvent } from "@owlbear-rodeo/sdk";
 import { clearCounters, scheduleCounterSync, setCounterDisplay, syncCounterViewport, tokenAtGridPoint, tokenForCounter } from "./counters";
 import { HITS_KEY, MENU_ID, MODE_ID, TOOL_ID, applyHp, encodeHealth, readHealth, readHits } from "./hits";
 
@@ -71,31 +71,59 @@ OBR.onReady(async () => {
       } }],
       embed: { url: "/menu.html", height: 124 },
     });
-
-    await OBR.tool.createMode({
-      id: MODE_ID,
-      icons: [{ icon: "/icon.svg", label: "Spend or restore a hit", filter: { activeTools: [TOOL_ID] } }],
-      onToolClick(_context, event) { return handleCounterClick(event); },
-      onToolDoubleClick(_context, event) { return handleCounterClick(event, true); },
-    });
-    await OBR.tool.create({
-      id: TOOL_ID,
-      icons: [{ icon: "/icon.svg", label: "Token Health" }],
-      shortcut: "C",
-      defaultMode: MODE_ID,
-    });
   }
 
-  OBR.scene.items.onChange(scheduleCounterSync);
+  // Serialize toolbar changes so rapid conversions cannot leave a stale C shortcut.
+  let modeRegistered = false;
+  let toolVisible = false;
+  let toolbar = Promise.resolve();
+  function showHitTool(needed: boolean) {
+    toolbar = toolbar.then(async () => {
+      if (needed === toolVisible) return;
+      if (needed) {
+        if (!modeRegistered) {
+          await OBR.tool.createMode({
+            id: MODE_ID,
+            icons: [{ icon: "/icon.svg", label: "Spend or restore a hit", filter: { activeTools: [TOOL_ID] } }],
+            onToolClick(_context, event) { return handleCounterClick(event); },
+            onToolDoubleClick(_context, event) { return handleCounterClick(event, true); },
+          });
+          modeRegistered = true;
+        }
+        await OBR.tool.create({
+          id: TOOL_ID,
+          icons: [{ icon: "/icon.svg", label: "Token Health" }],
+          shortcut: "C",
+          defaultMode: MODE_ID,
+        });
+      } else {
+        await OBR.tool.remove(TOOL_ID);
+        recentSingles = [];
+      }
+      toolVisible = needed;
+    }).catch(error => console.error("Token Health toolbar", error));
+  }
+  let gm = role === "GM";
+  function syncScene(items: Item[]) {
+    scheduleCounterSync(items);
+    showHitTool(gm && items.some(item =>
+      item.layer === "CHARACTER" && readHits(item.metadata[HITS_KEY])));
+  }
+
+  OBR.scene.items.onChange(syncScene);
   OBR.player.onChange(async () => {
-    setCounterDisplay(await OBR.player.getRole());
-    if (await OBR.scene.isReady()) scheduleCounterSync(await OBR.scene.items.getItems());
+    const currentRole = await OBR.player.getRole();
+    gm = currentRole === "GM";
+    setCounterDisplay(currentRole);
+    if (await OBR.scene.isReady()) syncScene(await OBR.scene.items.getItems());
   });
   OBR.scene.onReadyChange((ready) => {
-    if (!ready) clearCounters();
-    else void OBR.scene.items.getItems().then(scheduleCounterSync);
+    if (!ready) {
+      clearCounters();
+      showHitTool(false);
+    } else void OBR.scene.items.getItems().then(syncScene);
   });
-  if (await OBR.scene.isReady()) scheduleCounterSync(await OBR.scene.items.getItems());
+  if (await OBR.scene.isReady()) syncScene(await OBR.scene.items.getItems());
   if (role === "GM") setInterval(() => { void positionControls(); }, 40);
   setInterval(() => { void syncCounterViewport(); }, 200);
 });

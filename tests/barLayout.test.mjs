@@ -39,7 +39,7 @@ test("readout reserves space on both sides of the slash even at narrow widths",(
     const currentHalf=digits*.31*g.font;
     const suffixStart=width/2-g.suffixWidth;
     assert.ok(suffixStart-currentHalf>=.2*g.font);
-    assert.ok(g.suffixWidth>=(digits*.6+.56)*g.font*.7);
+    assert.ok(g.suffixWidth+1e-6>=(digits*.6+.56)*g.suffixFont);
   }
 });
 
@@ -63,5 +63,14 @@ test("GM edit text uses the attached label anchors within pixel rounding",()=>{
     const nativeStart=(g.suffixX-g.suffixWidth/2-g.center)*zoom;
     assert.ok(Math.abs(edit.suffixStart-nativeStart)<1);
     assert.ok(Math.abs(edit.font-g.font*zoom)<.5);
+  }
+});
+
+test("only current HP grows by two design pixels when space permits",()=>{
+  for (const scale of [.5,1,1.5,2]) {
+    const g=layout(0,0,100*scale,100*scale,0,76);
+    assert.equal(g.font,20*scale);
+    assert.ok(Math.abs(g.suffixFont-12.6*scale)<1e-6);
+    assert.equal(g.height,26*scale);
   }
 });

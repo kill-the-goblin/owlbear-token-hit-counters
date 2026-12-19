@@ -115,7 +115,7 @@ function makeBar(token:Item,g:Geometry,h:Health,gm:boolean,dpi:number,geometryKe
   fill.visible = fraction>0;
   const controls = gm ? [sprite("minus",g.left,2),sprite("plus",g.right,2)] : [];
   const labels = gm ? [number(String(h.hp),g.center,g.width,g.font,"CENTER"),
-    number("/\u00a0"+h.maxHp,g.suffixX,g.suffixWidth,g.font*.7,"LEFT")] : [];
+    number("/\u00a0"+h.maxHp,g.suffixX,g.suffixWidth,g.suffixFont,"LEFT")] : [];
   return {geometryKey,geometry:g,gm,track,fill,controls,labels,
     shown:fraction,target:fraction,from:fraction,started:0};
 }

@@ -5,20 +5,23 @@ export const DURATION = 125;
 
 export function readout(width:number, maxHp:number, height:number) {
   const digits = String(maxHp).length;
-  const font = Math.min(18 * height / HEIGHT, width / (1.55 * digits + 1.65));
+  // Preserve the previous maximum size and reserve its space before enlarging HP.
+  const suffixFont = .7 * Math.min(18 * height / HEIGHT, width / (1.55 * digits + 1.65));
+  const available = width / 2 - (digits * .6 + .56) * suffixFont;
+  const font = Math.min(20 * height / HEIGHT, available / (.33 * digits + .22));
   const suffixStart = font * (.33 * digits + .22);
-  return {font,suffixStart};
+  return {font,suffixFont,suffixStart};
 }
 
 export function layout(left:number, top:number, width:number, dpi:number, offset:number, maxHp:number) {
   const unit = dpi / 100;
   const height = HEIGHT * unit;
   const bottom = (offset - 5) * unit;
-  const {font,suffixStart} = readout(width,maxHp,height);
+  const {font,suffixFont,suffixStart} = readout(width,maxHp,height);
   return {
     left, right:left + width, center:left + width / 2, top, width,
     bottom, labelY:top + bottom, height, side:SIDE * unit,
-    font, suffixWidth:width/2 - suffixStart, suffixX:left + width * .75 + suffixStart / 2
+    font, suffixFont, suffixWidth:width/2 - suffixStart, suffixX:left + width * .75 + suffixStart / 2
   };
 }
 
