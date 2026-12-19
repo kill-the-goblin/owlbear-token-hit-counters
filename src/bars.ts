@@ -220,6 +220,8 @@ export async function reconcileBars(items:Item[],gm:boolean) {
     bars.set(token.id,next);
   }
   for (const [id,bar] of bars) if (!wanted.has(id)) {
+    // Stop scheduling fill frames while the SDK removes the bar.
+    bar.shown = bar.target;
     await OBR.scene.local.deleteItems(pieces(bar).map(item=>item.id));
     bars.delete(id);
   }

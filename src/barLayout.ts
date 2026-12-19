@@ -7,10 +7,17 @@ export const DURATION = 125;
 export function readout(width:number, maxHp:number, height:number) {
   const digits = String(maxHp).length;
   // Allow for the slash, nonbreaking space and right edge of the last digit.
-  const suffixFont = .7 * Math.min(18 * height / HEIGHT, width / (1.55 * digits + 2));
-  const available = width / 2 - (digits * .6 + .72) * suffixFont;
+  const preferredSuffix = .7 * Math.min(18 * height / HEIGHT, width / (1.55 * digits + 2));
+  const available = width / 2 - (digits * .6 + .72) * preferredSuffix;
   const font = Math.min(20 * height / HEIGHT, available / (.33 * digits + .22));
-  const suffixStart = font * (.33 * digits + .22);
+  // Preserve the current value's size and center. Take up spare slash spacing
+  // before reducing the maximum on narrow bars. Never shrink the label box.
+  const inset = Math.min(5 * height / HEIGHT, width * .05);
+  const suffixRoom = width / 2 - inset;
+  const suffixEm = digits * .6 + .6;
+  const suffixStart = Math.max(font * (.31 * digits + .21),
+    Math.min(font * (.33 * digits + .22), suffixRoom - preferredSuffix * suffixEm));
+  const suffixFont = Math.min(preferredSuffix, (suffixRoom - suffixStart) / suffixEm);
   return {font,suffixFont,suffixStart};
 }
 

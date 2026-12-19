@@ -97,3 +97,15 @@ test("the / 100 label has spare line width while its glyphs stay inside the bar"
     assert.ok(start>g.center+3*.31*g.font);
   }
 });
+
+test("maximum has a right inset without shifting current HP or wrapping",()=>{
+  for (const max of [9,76,100,999,1000,14985]) for (const width of [25,50,75,100,150,300]) {
+    const g=layout(11,70,width,100,0,max);
+    const start=g.suffixX-g.suffixWidth/2;
+    const textWidth=(String(max).length*.6+.6)*g.suffixFont;
+    assert.equal(g.center,11+width/2);
+    assert.ok(g.right-start-textWidth>=Math.min(5,width*.05)-1e-6);
+    assert.ok(g.suffixWidth>textWidth);
+    assert.ok(g.suffixFont>0);
+  }
+});
