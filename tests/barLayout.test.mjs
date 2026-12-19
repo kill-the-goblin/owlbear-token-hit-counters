@@ -1,24 +1,40 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {layout,interpolate,HEIGHT,SIDE,DURATION} from "../src/barLayout.ts";
+import {layout,project,interpolate,DURATION} from "../src/barLayout.ts";
 
-test("track edges match the token with no screen minimum or cap",()=>{
-  for (const zoom of [.1,.25,.5,1,1.25,3.5]) for (const width of [37.5,100,150,300,600]) {
-    const g = layout(11,70,width,zoom,0,100);
-    assert.equal(g.width,width);
-    assert.equal(g.screenWidth,width*zoom);
+test("map zoom scales bar, text and both click targets with a one-cell token",()=>{
+  for (const dpi of [72,100,150,300]) {
+    const g=layout(11,70,dpi,dpi,0,100);
     assert.equal(g.left,11);
+    assert.equal(g.right,11+dpi);
+    assert.ok(Math.abs(g.height/dpi-.26)<1e-6);
+    for (const zoom of [.1,.25,.5,1,1.25,3.5]) {
+      const token=dpi*zoom;
+      const hit=project(g,zoom);
+      assert.ok(Math.abs(hit.height-.26*token)<=.501);
+      assert.ok(Math.abs(hit.width-1.56*token)<=1.51);
+      assert.ok(Math.abs(hit.bottom+.05*token)<1e-6);
+      assert.equal(hit.width-2*(hit.gap+hit.height),Math.round(token));
+      const reference=layout(0,0,100,100,0,100);
+      assert.ok(Math.abs(g.font*zoom/token-reference.font/100)<1e-6);
+    }
+  }
+});
+
+test("resizing a token stretches its bar and keeps buttons outside",()=>{
+  for (const width of [37.5,100,150,300,600]) {
+    const g=layout(11,70,width,100,0,100);
+    assert.equal(g.width,width);
     assert.equal(g.right,11+width);
-    assert.equal(g.screenHeight,26);
-    assert.equal(SIDE-HEIGHT,2);
-    assert.ok(g.suffixWidth>0);
-    assert.ok(Math.abs((g.right-g.suffixX)*zoom-g.suffixWidth/2)<1e-6);
+    assert.equal(g.height,26);
+    assert.equal(g.side-g.height,2);
+    assert.ok(Math.abs((g.right-g.suffixX)-g.suffixWidth/2)<1e-6);
   }
 });
 
 test("readout reserves space on both sides of the slash even at narrow widths",()=>{
   for (const max of [9,10,76,100,14985]) for (const width of [25,38,60,100,300]) {
-    const g=layout(0,0,width,1,0,max);
+    const g=layout(0,0,width,100,0,max);
     const digits=String(max).length;
     const currentHalf=digits*.31*g.font;
     const suffixStart=width/2-g.suffixWidth;

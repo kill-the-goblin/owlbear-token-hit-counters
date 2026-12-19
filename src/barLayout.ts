@@ -1,25 +1,33 @@
-// Anchor points are in scene units. Billboard dimensions use screen pixels.
+// All dimensions use the same map scale. One grid cell is 100 design units.
 export const HEIGHT = 26;
 export const SIDE = HEIGHT + 2;
 export const DURATION = 125;
 
-export function readout(width:number, maxHp:number) {
+export function readout(width:number, maxHp:number, height:number) {
   const digits = String(maxHp).length;
-  const font = Math.min(18, width / (1.55 * digits + 1.65));
+  const font = Math.min(18 * height / HEIGHT, width / (1.55 * digits + 1.65));
   const suffixStart = font * (.33 * digits + .22);
   return {font,suffixStart};
 }
 
-export function layout(left:number, top:number, width:number, zoom:number, offset:number, maxHp:number) {
-  const screenWidth = width * zoom;
-  const bottom = offset - 5;
-  const {font,suffixStart} = readout(screenWidth,maxHp);
+export function layout(left:number, top:number, width:number, dpi:number, offset:number, maxHp:number) {
+  const unit = dpi / 100;
+  const height = HEIGHT * unit;
+  const bottom = (offset - 5) * unit;
+  const {font,suffixStart} = readout(width,maxHp,height);
   return {
-    left, right:left + width, center:left + width / 2, top, width, screenWidth,
-    bottom, labelY:top + bottom / zoom, screenHeight:HEIGHT,
-    font, suffixWidth:screenWidth/2 - suffixStart,
-    suffixX:left + width * .75 + suffixStart / (2 * zoom)
+    left, right:left + width, center:left + width / 2, top, width,
+    bottom, labelY:top + bottom, height, side:SIDE * unit,
+    font, suffixWidth:width/2 - suffixStart, suffixX:left + width * .75 + suffixStart / 2
   };
+}
+
+// Only the HTML controls need projection into integer CSS pixels.
+export function project(g:ReturnType<typeof layout>, zoom:number) {
+  const height = Math.round(g.height * zoom);
+  const side = Math.round(g.side * zoom);
+  const width = Math.round(g.width * zoom) + 2 * side;
+  return {width,height,gap:side-height,bottom:g.bottom * zoom};
 }
 
 export function interpolate(from:number, to:number, elapsed:number) {

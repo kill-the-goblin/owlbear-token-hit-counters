@@ -6,7 +6,9 @@ const track = document.querySelector("label")!;
 const fill = document.querySelector<HTMLElement>(".fill")!;
 const count = document.querySelector("strong")!;
 const maximum = document.querySelector("small")!;
-const id = new URLSearchParams(location.search).get("id")!;
+const params = new URLSearchParams(location.search);
+const id = params.get("id")!;
+document.body.style.gap = Number(params.get("gap")) + "px";
 const field = document.querySelector("input")!;
 let queue = Promise.resolve();
 let current = "";
@@ -36,7 +38,7 @@ function render(items:Item[]) {
   const value = String(h.hp);
   const suffix = "/\u00a0" + h.maxHp;
   if (maximum.textContent !== suffix) {
-    const {font} = readout(track.clientWidth,h.maxHp);
+    const {font} = readout(track.clientWidth,h.maxHp,track.clientHeight);
     track.style.fontSize = font + "px";
     maximum.textContent = suffix;
   }

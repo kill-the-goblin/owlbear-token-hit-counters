@@ -1,4 +1,4 @@
-import {barScale,clearBars,reconcileBars} from "./bars";
+import {clearBars,reconcileBars} from "./bars";
 import OBR, { buildBillboard, buildLabel, type Billboard, type Image, type Item, type Label, type Vector2 } from "@owlbear-rodeo/sdk";
 import { AC_KEY, HITS_KEY, ID, readAC, readHits, type Hits } from "./hits";
 
@@ -93,13 +93,13 @@ export function scheduleCounterSync(items: Item[]): void {
 let checkingScale = false;
 export async function syncCounterViewport(): Promise<void> {
   if (!sceneItems || checkingScale || syncing) return;
-  if (!barScale && ![...counters.values()].some(counter => counter.kind === "LABEL" || counter.labelId)) return;
+  if (![...counters.values()].some(counter => counter.kind === "LABEL" || counter.labelId)) return;
   checkingScale = true;
   let viewScale:number;
   try { viewScale = await OBR.viewport.getScale(); }
   finally { checkingScale = false; }
   if (!sceneItems) return;
-  if ((barScale && barScale !== viewScale) || [...counters.values()].some((counter) => (counter.kind === "LABEL" || counter.labelId) && counter.viewScale !== viewScale)) {
+  if ([...counters.values()].some((counter) => (counter.kind === "LABEL" || counter.labelId) && counter.viewScale !== viewScale)) {
     scheduleCounterSync(sceneItems);
   }
 }

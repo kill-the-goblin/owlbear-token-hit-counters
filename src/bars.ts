@@ -1,11 +1,11 @@
 import OBR, {buildBillboard,buildLabel,type Billboard,type Label,type Item} from "@owlbear-rodeo/sdk";
 import {HITS_KEY,ID,healthColor,readHealth,type Health} from "./hits";
-import {HEIGHT,SIDE,layout,interpolate} from "./barLayout";
+import {layout,project,interpolate} from "./barLayout";
 
 const PIXELS = 208;
 type Geometry = ReturnType<typeof layout>;
 type Bar = {
-  geometryKey:string; geometry:Geometry; zoom:number; gm:boolean;
+  geometryKey:string; geometry:Geometry; gm:boolean;
   track:Billboard; fill:Billboard; controls:Billboard[]; labels:Label[];
   from:number; shown:number; target:number; started:number;
 };
@@ -15,12 +15,10 @@ const pending = new Map<string,string>();
 let positioning = false;
 let painting = false;
 let generation = 0;
-export let barScale = 0;
 
 export function clearBars() {
   generation++;
   bars.clear();
-  barScale = 0;
   pending.clear();
   void positionControls();
 }
@@ -34,10 +32,10 @@ export async function positionControls() {
   positioning = true;
   try {
     const active = [...bars].filter(([,b])=>b.gm);
-    const [vw,vh,points] = active.length ? await Promise.all([
-      OBR.viewport.getWidth(), OBR.viewport.getHeight(),
+    const [vw,vh,zoom,points] = active.length ? await Promise.all([
+      OBR.viewport.getWidth(), OBR.viewport.getHeight(), OBR.viewport.getScale(),
       Promise.all(active.map(([,b])=>OBR.viewport.transformPoint({x:b.geometry.center,y:b.geometry.top})))
-    ]) : [0,0,[]] as const;
+    ]) : [0,0,0,[]] as const;
     const wanted = new Set(active.map(([id])=>id));
     for (const id of pending.keys()) if (!wanted.has(id)) pending.delete(id);
     for (const id of open.keys()) if (!wanted.has(id)) {
@@ -46,11 +44,10 @@ export async function positionControls() {
     }
     await Promise.all(active.map(async ([id,bar],index)=>{
       if (bars.get(id)!==bar) return;
-      const g = bar.geometry;
-      const left = Math.round(points[index].x), top = Math.round(points[index].y+g.bottom);
-      const width = Math.round(g.screenWidth)+2*SIDE;
-      const fits = left>=width/2 && left+width/2<=vw && top>=HEIGHT && top<=vh;
-      const key = fits ? [left,top,width].join(":") : "";
+      const {width,height,gap,bottom} = project(bar.geometry,zoom);
+      const left = Math.round(points[index].x), top = Math.round(points[index].y+bottom);
+      const fits = height>0 && left>=width/2 && left+width/2<=vw && top>=height && top<=vh;
+      const key = fits ? [left,top,width,height,gap].join(":") : "";
       if (key && open.get(id)===key) return;
       const moving = pending.has(id) || open.has(id);
       const stable = pending.get(id)===key;
@@ -61,7 +58,7 @@ export async function positionControls() {
       }
       if (!fits || (moving && !stable) || bars.get(id)!==bar) return;
       await OBR.popover.open({
-        id:controlId(id),url:"/adjust.html?id="+encodeURIComponent(id),width,height:HEIGHT,
+        id:controlId(id),url:"/adjust.html?id="+encodeURIComponent(id)+"&gap="+gap,width,height,
         anchorReference:"POSITION",anchorPosition:{left,top},
         anchorOrigin:{horizontal:"CENTER",vertical:"BOTTOM"},
         transformOrigin:{horizontal:"CENTER",vertical:"BOTTOM"},
@@ -77,35 +74,37 @@ function asset(name:string) {
   return new URL("/health/"+name+".svg",location.origin).href;
 }
 
-function makeBar(token:Item,g:Geometry,h:Health,gm:boolean,dpi:number,zoom:number,geometryKey:string,old?:Bar):Bar {
+function makeBar(token:Item,g:Geometry,h:Health,gm:boolean,dpi:number,geometryKey:string,old?:Bar):Bar {
   const fraction = h.hp/h.maxHp;
-  const buttonScale = HEIGHT/PIXELS;
+  const buttonScale = g.height/PIXELS;
   function sprite(name:string,x:number,level:number) {
     const button = level===2;
-    const sx = button ? buttonScale : g.screenWidth/PIXELS;
-    const sy = g.screenHeight/PIXELS;
-    const offset = {x:button ? (name==="minus" ? SIDE : -2)/sx : 0,
-      y:PIXELS*(1-g.bottom/HEIGHT)};
+    const sx = button ? buttonScale : g.width/PIXELS;
+    const sy = g.height/PIXELS;
+    const offset = {x:button ? (name==="minus" ? g.side : g.height-g.side)/sx : 0,
+      y:PIXELS*(1-g.bottom/g.height)};
     const builder = buildBillboard({width:PIXELS,height:PIXELS,mime:"image/svg+xml",url:asset(name)},
       {dpi,offset}).position({x,y:g.top}).scale({x:sx,y:sy})
       .attachedTo(token.id).disableAttachmentBehavior(["ROTATION","LOCKED","COPY","SCALE","VISIBLE"])
       .visible(true).locked(true).disableHit(true).layer("TEXT")
       .name("Token Health").metadata({[ID+"/counter"]:token.id})
       .disableAutoZIndex(true).zIndex(100+level);
-    // Native screen scaling keeps both layers 26 px tall between zoom events.
+    // Lock the billboard compensation to 1 so the map scales both axes.
+    builder.minViewScale(1).maxViewScale(1);
     const prior = level === 0 ? old?.track : level === 1 ? old?.fill : old?.controls[name === "minus" ? 0 : 1];
     if (prior) builder.id(prior.id);
     return builder.build();
   }
   function number(text:string,x:number,width:number,size:number,align:"CENTER"|"LEFT") {
-    const builder = buildLabel().plainText(text).width(width).height(HEIGHT).padding(0)
+    const builder = buildLabel().plainText(text).width(width).height(g.height).padding(0)
       .fontFamily("Roboto").fontWeight(align==="CENTER" ? 800 : 400).fontSize(size).lineHeight(1)
       .textAlign(align).textAlignVertical("MIDDLE").fillColor("#ffffff")
-      .strokeColor("#211d30").strokeWidth(1.5).backgroundOpacity(0)
+      .strokeColor("#211d30").strokeWidth(g.height * .055).backgroundOpacity(0)
       .pointerWidth(0).pointerHeight(0).pointerDirection("DOWN")
       .position({x,y:g.labelY}).attachedTo(token.id)
       .disableAttachmentBehavior(["ROTATION","LOCKED","COPY","SCALE","VISIBLE"])
       .locked(true).disableHit(true).layer("TEXT").disableAutoZIndex(true).zIndex(103)
+      .minViewScale(1).maxViewScale(1)
       .name("Token HP").metadata({[ID+"/counter"]:token.id});
     const prior = old?.labels[align === "CENTER" ? 0 : 1];
     if (prior) builder.id(prior.id);
@@ -116,9 +115,9 @@ function makeBar(token:Item,g:Geometry,h:Health,gm:boolean,dpi:number,zoom:numbe
   fill.scale.x *= fraction || 1;
   fill.visible = fraction>0;
   const controls = gm ? [sprite("minus",g.left,2),sprite("plus",g.right,2)] : [];
-  const labels = gm ? [number(String(h.hp),g.center,g.screenWidth,g.font,"CENTER"),
+  const labels = gm ? [number(String(h.hp),g.center,g.width,g.font,"CENTER"),
     number("/\u00a0"+h.maxHp,g.suffixX,g.suffixWidth,g.font*.7,"LEFT")] : [];
-  return {geometryKey,geometry:g,gm,zoom,track,fill,controls,labels,
+  return {geometryKey,geometry:g,gm,track,fill,controls,labels,
     shown:fraction,target:fraction,from:fraction,started:0};
 }
 
@@ -135,7 +134,7 @@ async function paint() {
     for (const b of bars.values()) {
       if (b.shown===b.target) continue;
       const value = interpolate(b.from,b.target,now-b.started);
-      changes.set(b.fill.id,value*b.geometry.screenWidth/PIXELS);
+      changes.set(b.fill.id,value*b.geometry.width/PIXELS);
       fills.push(b.fill);
       b.shown = value;
     }
@@ -183,35 +182,25 @@ async function updateHealth(b:Bar,h:Health) {
 export async function reconcileBars(items:Item[],gm:boolean) {
   const epoch = generation;
   const wanted = new Set<string>();
-  const resizing:Bar[] = [];
-  let dpi = 0, zoom = 0;
+  let dpi = 0;
   for (const token of items) {
     if (token.layer!=="CHARACTER" || (!gm && !token.visible)) continue;
     const h = readHealth(token.metadata[HITS_KEY]);
     if (h?.mode!=="hp") continue;
-    if (!dpi) [dpi,zoom] = await Promise.all([OBR.scene.grid.getDpi(),OBR.viewport.getScale()]);
+    dpi ||= await OBR.scene.grid.getDpi();
     if (epoch!==generation) return;
     const key = JSON.stringify([gm,dpi,h.maxHp,h.offsetPx,token.position,token.scale,token.rotation,
       token.type==="IMAGE" && "image" in token && token.image, "grid" in token && token.grid]);
     const old = bars.get(token.id);
     wanted.add(token.id);
-    if (old?.geometryKey===key && old.zoom===zoom) {
+    if (old?.geometryKey===key) {
       await updateHealth(old,h);
       continue;
     }
-    const bounds = old?.geometryKey===key ? {min:{x:old.geometry.left,y:old.geometry.top},width:old.geometry.width}
-      : await OBR.scene.items.getItemBounds([token.id]);
+    const bounds = await OBR.scene.items.getItemBounds([token.id]);
     if (epoch!==generation) return;
-    const g = layout(bounds.min.x,bounds.min.y,bounds.width,zoom,h.offsetPx,h.maxHp);
-    if (old?.geometryKey===key && old.target===h.hp/h.maxHp) {
-      // On zoom only the horizontal scale and text layout change. Preserve any
-      // animation in progress and batch all token widths into a single SDK call.
-      resizing.push(old);
-      old.geometry = g;
-      old.zoom = zoom;
-      continue;
-    }
-    const next = makeBar(token,g,h,gm,dpi,zoom,key,old);
+    const g = layout(bounds.min.x,bounds.min.y,bounds.width,dpi,h.offsetPx,h.maxHp);
+    const next = makeBar(token,g,h,gm,dpi,key,old);
     const parts = pieces(next);
     if (old) {
       const previous = pieces(old);
@@ -231,35 +220,9 @@ export async function reconcileBars(items:Item[],gm:boolean) {
     if (epoch!==generation) return;
     bars.set(token.id,next);
   }
-  if (resizing.length) {
-    const before = structuredClone(resizing.flatMap(b=>[b.track,b.fill,...b.labels]));
-    for (const b of resizing) {
-      const g = b.geometry;
-      b.track.scale.x = g.screenWidth/PIXELS;
-      b.fill.scale.x = b.track.scale.x * (b.shown || 1);
-      b.labels.forEach((label,i)=>{
-        label.position = {x:i ? g.suffixX : g.center,y:g.labelY};
-        label.text.width = i ? g.suffixWidth : g.screenWidth;
-        label.text.style.fontSize = i ? g.font*.7 : g.font;
-      });
-    }
-    const after = resizing.flatMap(b=>[b.track,b.fill,...b.labels]);
-    await OBR.scene.local.updateItems(before,locals=>{
-      locals.forEach((item,i)=>{
-        const next = after[i];
-        if (item.type==="BILLBOARD") item.scale.x = next.scale.x;
-        else if (item.type==="LABEL" && next.type==="LABEL") {
-          item.position = {...next.position};
-          item.text.width = next.text.width;
-          item.text.style.fontSize = next.text.style.fontSize;
-        }
-      });
-    },true);
-  }
   for (const [id,bar] of bars) if (!wanted.has(id)) {
     await OBR.scene.local.deleteItems(pieces(bar).map(item=>item.id));
     bars.delete(id);
   }
-  barScale = zoom;
   void positionControls();
 }

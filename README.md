@@ -4,7 +4,7 @@ Select a Character token as GM and open Token Health. Choose **Hits** for boxes 
 
 ## HP mode
 
-The HP bar stays attached to the top of the token. Its edges match the token through zoom and resizing. Height stays at 26 screen pixels. GM controls sit outside both ends, even on unselected tokens. The fill eases to its new width over 125 ms while the numeric readout updates in place. Regenerate the static health sprites with `node scripts/generate-health.mjs`.
+The HP bar stays attached to the top of the token. Its edges match the token through zoom and resizing. The bar and buttons are 26% of a grid cell tall. Both scale with the map, including the text and hit targets. GM controls sit outside both ends, even on unselected tokens. The fill eases to its new width over 125 ms while the numeric readout updates in place. Regenerate the static health sprites with `node scripts/generate-health.mjs`.
 
 Enter a maximum to start at full health (1–14,985). Use minus and plus directly in Move mode without selecting a token first. Click for one point, hold to repeat, or click the number and enter a value such as `-27`, `+12` or `45`. Enter or blur saves and Escape cancels. The menu also accepts these adjustments in Current. Players see only the proportion remaining, with green at full health, yellow above 75%, orange above 50%, red above 25% and dark red below that. Zero leaves the empty bar in place.
 
