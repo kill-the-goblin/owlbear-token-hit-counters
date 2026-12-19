@@ -198,7 +198,7 @@ export async function reconcileBars(items:Item[],gm:boolean) {
     }
     const bounds = await OBR.scene.items.getItemBounds([token.id]);
     if (epoch!==generation) return;
-    const g = layout(bounds.min.x,bounds.min.y,bounds.width,dpi,h.offsetPx,h.maxHp);
+    const g = layout(bounds.min.x,bounds.min.y,bounds.width,dpi,h.offsetPx,h.maxHp,gm);
     const next = makeBar(token,g,h,gm,dpi,key,old);
     const parts = pieces(next);
     if (old) {

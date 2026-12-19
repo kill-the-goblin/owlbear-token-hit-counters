@@ -74,3 +74,15 @@ test("only current HP grows by two design pixels when space permits",()=>{
     assert.equal(g.height,26*scale);
   }
 });
+
+test("player HP bars are five design pixels shorter with the same width and bottom edge",()=>{
+  for (const dpi of [72,100,150,300]) for (const offset of [-10,0,15]) {
+    const gm=layout(11,70,dpi*2,dpi,offset,76,true);
+    const player=layout(11,70,dpi*2,dpi,offset,76,false);
+    assert.ok(Math.abs(player.height-.21*dpi)<1e-6);
+    assert.ok(Math.abs(gm.height-player.height-.05*dpi)<1e-6);
+    assert.equal(player.bottom,gm.bottom);
+    assert.equal(player.width,gm.width);
+    assert.equal(player.left,gm.left);
+  }
+});
