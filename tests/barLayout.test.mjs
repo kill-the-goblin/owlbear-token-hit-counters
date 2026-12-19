@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {readout,layout,project,interpolate,DURATION} from "../src/barLayout.ts";
+import {readout,layout,translate,project,interpolate,DURATION} from "../src/barLayout.ts";
 
 test("map zoom scales bar, text and both click targets with a one-cell token",()=>{
   for (const dpi of [72,100,150,300]) {
@@ -107,5 +107,17 @@ test("maximum has a right inset without shifting current HP or wrapping",()=>{
     assert.ok(g.right-start-textWidth>=Math.min(5,width*.05)-1e-6);
     assert.ok(g.suffixWidth>textWidth);
     assert.ok(g.suffixFont>0);
+  }
+});
+
+test("remote movement preserves offsets and moves the control center with the bar",()=>{
+  for (const gm of [true,false]) {
+    const start=layout(100,200,150,150,-3,100,gm);
+    const moved=translate(translate(start,45,-12),-20,32);
+    const expected=layout(125,220,150,150,-3,100,gm);
+    for (const k of Object.keys(expected)) assert.ok(Math.abs(moved[k]-expected[k])<1e-8,k);
+    assert.deepEqual(project(moved,.75),project(start,.75));
+    const back=translate(moved,-25,-20);
+    for (const k of Object.keys(start)) assert.ok(Math.abs(back[k]-start[k])<1e-8,k);
   }
 });

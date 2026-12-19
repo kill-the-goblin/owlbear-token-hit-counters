@@ -37,6 +37,11 @@ export function layout(left:number, top:number, width:number, dpi:number, offset
   };
 }
 
+export function translate(g:ReturnType<typeof layout>, dx:number, dy:number) {
+  return {...g, left:g.left+dx, right:g.right+dx, center:g.center+dx,
+    top:g.top+dy, labelY:g.labelY+dy, suffixX:g.suffixX+dx};
+}
+
 // Only the HTML controls need projection into integer CSS pixels.
 export function project(g:ReturnType<typeof layout>, zoom:number) {
   const height = Math.round(g.height * zoom);

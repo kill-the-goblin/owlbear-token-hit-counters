@@ -1,10 +1,11 @@
 import OBR, {buildBillboard,buildLabel,type Billboard,type Label,type Item} from "@owlbear-rodeo/sdk";
 import {HITS_KEY,ID,healthColor,readHealth,type Health} from "./hits";
-import {layout,project,interpolate} from "./barLayout";
+import {layout,project,interpolate,translate} from "./barLayout";
 
 const PIXELS = 208;
 type Geometry = ReturnType<typeof layout>;
 type Bar = {
+  anchor:Item["position"]; checkTimer?:number;
   geometryKey:string; geometry:Geometry; gm:boolean;
   track:Billboard; fill:Billboard; controls:Billboard[]; labels:Label[];
   from:number; shown:number; target:number; started:number;
@@ -116,11 +117,42 @@ function makeBar(token:Item,g:Geometry,h:Health,gm:boolean,dpi:number,geometryKe
   const controls = gm ? [sprite("minus",g.left,2),sprite("plus",g.right,2)] : [];
   const labels = gm ? [number(String(h.hp),g.center,g.width,g.font,"CENTER"),
     number("/\u00a0"+h.maxHp,g.suffixX,g.suffixWidth,g.suffixFont,"LEFT")] : [];
-  return {geometryKey,geometry:g,gm,track,fill,controls,labels,
+  return {anchor:{...token.position},geometryKey,geometry:g,gm,track,fill,controls,labels,
     shown:fraction,target:fraction,from:fraction,started:0};
 }
 
 function pieces(b:Bar) { return [b.track,b.fill,...b.controls,...b.labels]; }
+
+// A remote drag can update the token before getItemBounds catches up. Let
+// Owlbear translate attachments and move only our cached layout and hit targets.
+function followToken(b:Bar, token:Item) {
+  const dx = token.position.x - b.anchor.x, dy = token.position.y - b.anchor.y;
+  if (!dx && !dy) return;
+  b.anchor = {...token.position};
+  b.geometry = translate(b.geometry,dx,dy);
+  for (const part of pieces(b)) {
+    part.position = {x:part.position.x+dx,y:part.position.y+dy};
+  }
+  clearTimeout(b.checkTimer);
+  b.checkTimer = window.setTimeout(()=>{
+    void checkAttachments(token.id,b).catch(e=>console.error("HP attachment",e));
+  },120);
+}
+
+async function checkAttachments(id:string,b:Bar) {
+  if (bars.get(id)!==b) return;
+  const anchor = b.anchor;
+  const expected = new Map(pieces(b).map(item=>[item.id,item.position]));
+  const actual = await OBR.scene.local.getItems([...expected.keys()]);
+  if (bars.get(id)!==b || b.anchor!==anchor) return;
+  const drifted = actual.filter(item=>{
+    const p = expected.get(item.id);
+    return p && Math.hypot(item.position.x-p.x,item.position.y-p.y)>.01;
+  });
+  if (drifted.length) await OBR.scene.local.updateItems(drifted,items=>{
+    for (const item of items) item.position = {...expected.get(item.id)!};
+  });
+}
 
 // Coalesce animation frames and never queue stale intermediate widths behind a slow SDK call.
 async function paint() {
@@ -188,11 +220,12 @@ export async function reconcileBars(items:Item[],gm:boolean) {
     if (h?.mode!=="hp") continue;
     dpi ||= await OBR.scene.grid.getDpi();
     if (epoch!==generation) return;
-    const key = JSON.stringify([gm,dpi,h.maxHp,h.offsetPx,token.position,token.scale,token.rotation,
+    const key = JSON.stringify([gm,dpi,h.maxHp,h.offsetPx,token.scale,token.rotation,
       token.type==="IMAGE" && "image" in token && token.image, "grid" in token && token.grid]);
     const old = bars.get(token.id);
     wanted.add(token.id);
     if (old?.geometryKey===key) {
+      followToken(old,token);
       await updateHealth(old,h);
       continue;
     }

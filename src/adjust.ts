@@ -12,6 +12,7 @@ document.body.style.gap = Number(params.get("gap")) + "px";
 const field = document.querySelector("input")!;
 let queue = Promise.resolve();
 let current = "";
+let anchor:Item["position"] | undefined;
 let timer = 0;
 
 function change(value:string) {
@@ -32,9 +33,16 @@ function change(value:string) {
 function stop() { clearTimeout(timer); }
 
 function render(items:Item[]) {
-  const h = readHealth(items.find(i=>i.id===id)?.metadata[HITS_KEY]);
+  const token = items.find(i=>i.id===id);
+  const h = readHealth(token?.metadata[HITS_KEY]);
   document.body.hidden = h?.mode !== "hp";
-  if (h?.mode !== "hp") {stop();return;}
+  if (!token || h?.mode !== "hp") {stop();return;}
+  const moved = anchor && (token.position.x!==anchor.x || token.position.y!==anchor.y);
+  anchor = token.position;
+  if (moved) {
+    stop();
+    track.classList.remove("editing");
+  }
   const value = String(h.hp);
   const suffix = "/\u00a0" + h.maxHp;
   if (maximum.textContent !== suffix) {
@@ -47,7 +55,7 @@ function render(items:Item[]) {
   // Mount transparent after every camera move, even on repeated scene events.
   // Keep the same HTML surface for the entire run of HP edits until the next move.
   if (value !== current) {
-    if (current) track.classList.add("editing");
+    if (current && !moved) track.classList.add("editing");
     count.textContent = value;
     current = value;
   }
