@@ -28,7 +28,7 @@ test("resizing a token stretches its bar and keeps buttons outside",()=>{
     assert.equal(g.right,11+width);
     assert.equal(g.height,26);
     assert.equal(g.side-g.height,2);
-    assert.ok(Math.abs((g.right-g.suffixX)-g.suffixWidth/2)<1e-6);
+    assert.equal(g.suffixWidth,width/2);
   }
 });
 
@@ -37,9 +37,9 @@ test("readout reserves space on both sides of the slash even at narrow widths",(
     const g=layout(0,0,width,100,0,max);
     const digits=String(max).length;
     const currentHalf=digits*.31*g.font;
-    const suffixStart=width/2-g.suffixWidth;
+    const suffixStart=g.suffixX-g.suffixWidth/2-g.center;
     assert.ok(suffixStart-currentHalf>=.2*g.font);
-    assert.ok(g.suffixWidth+1e-6>=(digits*.6+.56)*g.suffixFont);
+    assert.ok(width/2-suffixStart+1e-6>=(digits*.6+.72)*g.suffixFont);
   }
 });
 
@@ -75,14 +75,25 @@ test("only current HP grows by two design pixels when space permits",()=>{
   }
 });
 
-test("player HP bars are five design pixels shorter with the same width and bottom edge",()=>{
+test("player HP bars are ten design pixels shorter with the same width and bottom edge",()=>{
   for (const dpi of [72,100,150,300]) for (const offset of [-10,0,15]) {
     const gm=layout(11,70,dpi*2,dpi,offset,76,true);
     const player=layout(11,70,dpi*2,dpi,offset,76,false);
-    assert.ok(Math.abs(player.height-.21*dpi)<1e-6);
-    assert.ok(Math.abs(gm.height-player.height-.05*dpi)<1e-6);
+    assert.ok(Math.abs(player.height-.16*dpi)<1e-6);
+    assert.ok(Math.abs(gm.height-player.height-.10*dpi)<1e-6);
     assert.equal(player.bottom,gm.bottom);
     assert.equal(player.width,gm.width);
     assert.equal(player.left,gm.left);
+  }
+});
+
+test("the / 100 label has spare line width while its glyphs stay inside the bar",()=>{
+  for (const width of [37.5,75,100,150,300]) {
+    const g=layout(20,80,width,150,0,100);
+    const start=g.suffixX-g.suffixWidth/2;
+    const textWidth=2.36*g.suffixFont;
+    assert.ok(g.suffixWidth>=textWidth+g.suffixFont);
+    assert.ok(start+textWidth<g.right);
+    assert.ok(start>g.center+3*.31*g.font);
   }
 });
