@@ -29,11 +29,21 @@ The Token Health toolbar button and **C** shortcut appear for the GM only while 
 ```sh
 npm install
 npm test
+npm run test:ui
 npm run dev
 ```
 
 Load `http://localhost:11209/manifest.json` as a custom extension in Owlbear Rodeo. Run `npm run build` for a static `dist/` directory.
 
-## Verification needed in Owlbear
+## Testing the extension
 
-The build verifies SDK types. Test the GM grid and player bar with separate clients: percentage fill, clear spent-box outlines, outlined boxes at zero, the player zero label, HP / Box calculation, positioning, zoom, resizing, and hidden tokens.
+Use Node with TypeScript support and an installed Google Chrome. `npm test` checks arithmetic and layout. `npm run test:ui` builds the extension, opens the production frames in headless Chrome and simulates Owlbear messages. It checks typed HP edits against saved metadata, the menu, the edit bar and the data sent to the native label and fill. It also drops change notifications and checks for duplicate writes.
+
+### Live Owlbear checks
+
+Use disposable tokens and separate GM and player clients on the same build. The simulated host cannot establish how Owlbear actually draws or moves attachments.
+
+- **Edit.** Set 86 / 100. Click the bar, type `-42` and press Enter. Confirm 44 / 100 in the bar and menu, a 44% player fill without numbers, and the same value after reopening. Repeat with click-away, Escape, quick clicks and hold. Check that a second token stays unchanged.
+- **Move.** Drag from each client while the other camera stays still. Observe both screens during movement, through a pause and after release. The track and fill should travel with the token, with no snap or second copy. Repeat immediately after editing.
+- **Scale.** Zoom out and in, pan and resize separately. Check the whole transition. The bar matches token width. Heights follow grid size, 26% for GM and 16% for player. Check 0 / 100, 10 / 100 and 100 / 100 for clipping, flash, wraps and padding. Check the outside buttons in Move mode.
+- **Switch.** Try HP, Hits and Off, hiding and showing a token and changing selection. Confirm the last Hits token controls the GM toolbar shortcut. Check zero, legacy counters, HP per box, conversion rounding, the AC badge and player visibility.

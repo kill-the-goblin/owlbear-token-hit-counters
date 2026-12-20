@@ -1,7 +1,7 @@
 import {positionControls} from "./bars";
 import OBR, { type Item, type ToolEvent } from "@owlbear-rodeo/sdk";
 import { clearCounters, scheduleCounterSync, setCounterDisplay, syncCounterViewport, syncPlayerBars, tokenAtGridPoint, tokenForCounter } from "./counters";
-import { HITS_KEY, MENU_ID, MODE_ID, TOOL_ID, applyHp, encodeHealth, readHealth, readHits } from "./hits";
+import { HITS_KEY, HP_REFRESH, MENU_ID, MODE_ID, TOOL_ID, applyHp, encodeHealth, readHealth, readHits } from "./hits";
 
 const pendingDeltas = new Map<string, number>();
 const adjusting = new Set<string>();
@@ -110,7 +110,16 @@ OBR.onReady(async () => {
       item.layer === "CHARACTER" && readHits(item.metadata[HITS_KEY])));
   }
 
-  OBR.scene.items.onChange(syncScene);
+  // An editor that missed the change notification requests a fresh snapshot.
+  // Discard the snapshot if a newer event arrives while it is in flight.
+  let revision = 0;
+  OBR.broadcast.onMessage(HP_REFRESH,async ({data})=>{
+    if (!gm || typeof data !== "string") return;
+    const before = revision;
+    const items = await OBR.scene.items.getItems();
+    if (before===revision && items.some(item=>item.id===data)) syncScene(items);
+  });
+  OBR.scene.items.onChange(items=>{ revision++; syncScene(items); });
   OBR.player.onChange(async () => {
     const currentRole = await OBR.player.getRole();
     gm = currentRole === "GM";
@@ -118,6 +127,7 @@ OBR.onReady(async () => {
     if (await OBR.scene.isReady()) syncScene(await OBR.scene.items.getItems());
   });
   OBR.scene.onReadyChange((ready) => {
+    revision++;
     if (!ready) {
       clearCounters();
       showHitTool(false);

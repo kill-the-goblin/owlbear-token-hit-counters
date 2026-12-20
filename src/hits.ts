@@ -1,5 +1,6 @@
 export const ID = "com.nealenssle.obr-token-hits";
 export const HITS_KEY = `${ID}/hits`;
+export const HP_REFRESH = `${ID}/refresh-hp`;
 export const AC_KEY = `${ID}/ac`;
 export const MENU_ID = `${ID}/menu`;
 export const TOOL_ID = `${ID}/tool`;
@@ -89,9 +90,14 @@ export function encodeHealth(h: Health) {
   return {...h, ...hitsData(Math.ceil(h.maxHp/hpPerBox), Math.ceil(h.hp/hpPerBox), {...h,hpPerBox})};
 }
 
+export function hpInput(input: string): string | null {
+  const value = input.trim().replace(/^[−–—﹣－]/, "-").replace(/^([+-])\s+/, "$1");
+  return /^[+-]?\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? value : null;
+}
+
 export function applyHp(h: Health, input: string): Health | null {
-  const value = input.trim();
-  if (!/^[+-]?\d+$/.test(value) || !Number.isSafeInteger(Number(value))) return null;
+  const value = hpInput(input);
+  if (value === null) return null;
   const hp = /^[+-]/.test(value) ? h.hp + Number(value) : Number(value);
   return {...h,hp:Math.min(h.maxHp,Math.max(0,hp))};
 }

@@ -1,5 +1,5 @@
 import OBR,{type Item} from "@owlbear-rodeo/sdk";
-import {HITS_KEY,applyHp,encodeHealth,healthColor,readHealth} from "./hits";
+import {HITS_KEY,HP_REFRESH,hpInput,applyHp,encodeHealth,healthColor,readHealth} from "./hits";
 import {readout} from "./barLayout";
 
 const track = document.querySelector("label")!;
@@ -15,18 +15,33 @@ let current = "";
 let anchor:Item["position"] | undefined;
 let timer = 0;
 
-function change(value:string) {
+function change(value:string, typed=false) {
   queue = queue.then(async () => {
     if (await OBR.player.getRole() !== "GM") return;
+    let expected:number | undefined;
     await OBR.scene.items.updateItems([id],items => {
       for (const item of items) {
         if (item.layer !== "CHARACTER") continue;
         const h = readHealth(item.metadata[HITS_KEY]);
         if (h?.mode !== "hp") continue;
         const next = applyHp(h,value);
+        expected = next?.hp;
         if (next && next.hp !== h.hp) item.metadata[HITS_KEY] = encodeHealth(next);
       }
     });
+    if (!typed) return;
+    // A scene notification can be delayed or missing. Read back the saved value
+    // without replaying a relative adjustment, which would apply damage twice.
+    const saved = await OBR.scene.items.getItems([id]);
+    const h = readHealth(saved.find(item=>item.id===id)?.metadata[HITS_KEY]);
+    const missed = h && String(h.hp)!==current;
+    render(saved);
+    if (!h || h.hp!==expected) {
+      void OBR.notification.show("HP changed or could not be confirmed. Check the token.","WARNING");
+    }
+    if (missed) {
+      void OBR.broadcast.sendMessage(HP_REFRESH,id,{destination:"LOCAL"}).catch(console.error);
+    }
   }).catch(() => {stop(); void OBR.notification.show("Could not update HP.","ERROR");});
 }
 
@@ -80,8 +95,16 @@ document.querySelectorAll("button").forEach((button,index)=>{
 window.onblur = stop;
 let initial = "";
 field.onfocus = () => { initial = field.value; field.select(); };
+const hint = "Enter HP, -damage or +healing.";
+field.oninput = () => field.setCustomValidity(field.value && !hpInput(field.value) ? hint : "");
 field.onblur = () => {
-  if (field.value !== initial && field.validity.valid && field.value) change(field.value);
+  const value = field.value.trim();
+  if (value && value !== initial) {
+    const parsed = hpInput(value);
+    if (parsed) change(parsed,true);
+    else void OBR.notification.show(hint,"WARNING");
+  }
+  field.setCustomValidity("");
   field.value = current;
 };
 field.onkeydown = e => {

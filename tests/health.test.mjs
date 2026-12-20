@@ -39,3 +39,13 @@ test("input, bounds, and Roster thresholds",()=>{
   assert.deepEqual([100,99,75,50,25,0].map(hp=>healthColor({...base,hp,maxHp:100})),
     ["#16a34a","#eab308","#ea580c","#dc2626","#991b1b","#991b1b"]);
 });
+
+test("86 / 100 minus 42 survives saving and reading the same token",()=>{
+  const start={...base,hp:86,maxHp:100};
+  for (const input of ["-42","−42","–42","- 42"," − 42 ","－42"]) {
+    const result=readHealth(encodeHealth(applyHp(start,input)));
+    assert.deepEqual(result,{...start,hp:44});
+    assert.equal(applyHp(result,"+ 42").hp,86);
+  }
+  for (const input of ["86-42","-4 2","- -42","−+42","42.0"]) assert.equal(applyHp(start,input),null);
+});

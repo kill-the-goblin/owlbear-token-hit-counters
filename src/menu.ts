@@ -1,5 +1,5 @@
 import OBR, {type Item} from "@owlbear-rodeo/sdk";
-import {AC_KEY,HITS_KEY,DEFAULT_HP_PER_BOX,DEFAULT_ZERO_LABEL,MAX_HP,MAX_HITS,MAX_HP_PER_BOX,
+import {AC_KEY,HITS_KEY,HP_REFRESH,DEFAULT_HP_PER_BOX,DEFAULT_ZERO_LABEL,MAX_HP,MAX_HITS,MAX_HP_PER_BOX,
   applyHp,encodeHealth,readAC,readHealth,type Mode,type Health} from "./hits";
 import "./style.css";
 
@@ -151,6 +151,7 @@ function select(ids?: string[]) {
 }
 
 OBR.onReady(async () => {
+  OBR.broadcast.onMessage(HP_REFRESH,({data})=>{ if (data===tokenId) void refresh(); });
   OBR.scene.items.onChange(items => render(items.find(item => item.id === tokenId)));
   OBR.player.onChange(player => select(player.selection));
   select(await OBR.player.getSelection());
