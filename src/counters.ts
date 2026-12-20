@@ -96,7 +96,11 @@ export async function syncPlayerBars() {
   const snapshot = sceneItems;
   checkingPlayers = true;
   try {
-    await verifyPlayerBars(()=>sceneItems!==snapshot || syncing);
+    const stale = ()=>sceneItems!==snapshot || syncing;
+    if (await verifyPlayerBars(stale)) {
+      const fresh = await OBR.scene.items.getItems();
+      if (!stale()) scheduleCounterSync(fresh);
+    }
   } catch (error) {
     console.error("Player HP alignment",error);
   } finally { checkingPlayers = false; }

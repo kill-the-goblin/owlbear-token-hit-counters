@@ -1,11 +1,5 @@
 import OBR,{type Item} from "@owlbear-rodeo/sdk";
-import {HITS_KEY,HP_REFRESH,hpInput,applyHp,encodeHealth,healthColor,readHealth} from "./hits";
-import {readout} from "./barLayout";
-
-const track = document.querySelector("label")!;
-const fill = document.querySelector<HTMLElement>(".fill")!;
-const count = document.querySelector("strong")!;
-const maximum = document.querySelector("small")!;
+import {HITS_KEY,HP_REFRESH,hpInput,applyHp,encodeHealth,readHealth} from "./hits";
 const params = new URLSearchParams(location.search);
 const id = params.get("id")!;
 document.body.style.gap = Number(params.get("gap")) + "px";
@@ -29,7 +23,9 @@ function change(value:string, typed=false) {
         if (next && next.hp !== h.hp) item.metadata[HITS_KEY] = encodeHealth(next);
       }
     });
-    if (!typed) return;
+    // Button repeats normally receive their echo before the request finishes.
+    // Verify any missing echo using the same read-back path as typed edits.
+    if (!typed && expected!==undefined && String(expected)===current) return;
     // A scene notification can be delayed or missing. Read back the saved value
     // without replaying a relative adjustment, which would apply damage twice.
     const saved = await OBR.scene.items.getItems([id]);
@@ -54,28 +50,9 @@ function render(items:Item[]) {
   if (!token || h?.mode !== "hp") {stop();return;}
   const moved = anchor && (token.position.x!==anchor.x || token.position.y!==anchor.y);
   anchor = token.position;
-  if (moved) {
-    stop();
-    track.classList.remove("editing");
-  }
-  const value = String(h.hp);
-  const suffix = "/\u00a0" + h.maxHp;
-  if (maximum.textContent !== suffix) {
-    const {font,suffixFont,suffixStart} = readout(track.clientWidth,h.maxHp,track.clientHeight);
-    track.style.fontSize = font + "px";
-    track.style.setProperty("--suffix-start",suffixStart + "px");
-    maximum.style.fontSize = suffixFont + "px";
-    maximum.textContent = suffix;
-  }
-  // Mount transparent after every camera move, even on repeated scene events.
-  // Keep the same HTML surface for the entire run of HP edits until the next move.
-  if (value !== current) {
-    if (current && !moved) track.classList.add("editing");
-    count.textContent = value;
-    current = value;
-  }
-  fill.style.transform = "scaleX(" + h.hp/h.maxHp + ")";
-  fill.style.backgroundColor = healthColor(h);
+  if (moved) stop();
+  // Only the focused editor paints over the native, token-attached readout.
+  current = String(h.hp);
   if (document.activeElement !== field) field.value = current;
 }
 

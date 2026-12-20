@@ -8,7 +8,7 @@ type Bar = {
   anchor:Item["position"]; checkTimer?:number; drift?:string;
   geometryKey:string; geometry:Geometry; gm:boolean;
   track:Billboard; fill:Billboard; controls:Billboard[]; labels:Label[];
-  from:number; shown:number; target:number; started:number;
+  currentHp:number; from:number; shown:number; target:number; started:number;
 };
 const bars = new Map<string,Bar>();
 const open = new Map<string,string>();
@@ -26,7 +26,7 @@ export function clearBars() {
 
 const controlId = (id:string) => ID + "/adjust/" + id;
 
-// Reopened controls are transparent so camera motion keeps the attached readout.
+// The popover provides only transparent click targets and the focused editor.
 export async function positionControls() {
   if (positioning || (!open.size && !bars.size)) return;
   positioning = true;
@@ -119,7 +119,7 @@ function makeBar(token:Item,g:Geometry,h:Health,gm:boolean,dpi:number,geometryKe
   const labels = gm ? [number(String(h.hp),g.center,g.width,g.font,"CENTER"),
     number("/\u00a0"+h.maxHp,g.suffixX,g.suffixWidth,g.suffixFont,"LEFT")] : [];
   return {anchor:{...token.position},geometryKey,geometry:g,gm,track,fill,controls,labels,
-    shown:fraction,target:fraction,from:fraction,started:0};
+    currentHp:h.hp,shown:fraction,target:fraction,from:fraction,started:0};
 }
 
 function pieces(b:Bar) { return [b.track,b.fill,...b.controls,...b.labels]; }
@@ -157,14 +157,20 @@ async function checkAttachments(id:string,b:Bar) {
   if (bars.get(id)!==b) return;
   const anchor = b.anchor;
   const expected = new Map(pieces(b).map(item=>[item.id,item.position]));
-  const actual = await OBR.scene.local.getItems([...expected.keys()]);
+  const actual = await OBR.scene.local.getItems<Billboard|Label>([...expected.keys()]);
   if (bars.get(id)!==b || b.anchor!==anchor) return;
-  const drifted = actual.filter(item=>{
-    const p = expected.get(item.id);
-    return p && Math.hypot(item.position.x-p.x,item.position.y-p.y)>.01;
-  });
-  if (drifted.length) await OBR.scene.local.updateItems(drifted,items=>{
-    for (const item of items) item.position = {...expected.get(item.id)!};
+  // A drag may restore an older local snapshot. Only repair local display
+  // properties. Never turn a stale label into a second HP transaction.
+  const text = String(b.currentHp);
+  const labelId = b.labels[0]?.id;
+  await OBR.scene.local.updateItems(actual,items=>{
+    for (const item of items) {
+      const p = expected.get(item.id);
+      if (p && Math.hypot(item.position.x-p.x,item.position.y-p.y)>.01) item.position = {...p};
+      if (item.id===labelId && item.type==="LABEL" && item.text.plainText!==text) {
+        item.text.plainText = text;
+      }
+    }
   });
 }
 
@@ -176,9 +182,11 @@ async function paint() {
     const now = performance.now();
     const changes = new Map<string,number>();
     const fills:Billboard[] = [];
+    let scaleOnly = true;
     for (const b of bars.values()) {
       if (b.shown===b.target) continue;
       const value = interpolate(b.from,b.target,now-b.started);
+      if (b.fill.visible!==(value>0) || value===b.target) scaleOnly = false;
       changes.set(b.fill.id,value*b.geometry.width/PIXELS);
       fills.push(b.fill);
       b.shown = value;
@@ -190,7 +198,7 @@ async function paint() {
         item.visible = width>0;
         if (width>0) item.scale.x = width;
       }
-    },true);
+    },scaleOnly);
     for (const fill of fills) {
       const width = changes.get(fill.id)!;
       fill.visible = width>0;
@@ -205,6 +213,7 @@ async function paint() {
 }
 
 async function updateHealth(b:Bar,h:Health) {
+  b.currentHp = h.hp;
   const text = String(h.hp), url = asset(healthColor(h).slice(1));
   const target = h.hp/h.maxHp;
   if (target!==b.target) {
@@ -213,9 +222,9 @@ async function updateHealth(b:Bar,h:Health) {
     b.target = target;
     void paint();
   }
-  // Change the current label in place. The max, track and buttons never need a redraw here.
+  // Text needs the normal update path. A transform-only update can leave the old label on screen.
   if (b.labels[0] && b.labels[0].text.plainText!==text) {
-    await OBR.scene.local.updateItems([structuredClone(b.labels[0])],([label])=>{label.text.plainText=text;},true);
+    await OBR.scene.local.updateItems([structuredClone(b.labels[0])],([label])=>{label.text.plainText=text;});
     b.labels[0].text.plainText = text;
   }
   if (b.fill.image.url!==url) {
@@ -285,11 +294,15 @@ export async function verifyPlayerBars(stale:()=>boolean) {
     OBR.scene.local.getItems(players.flatMap(([,b])=>[b.track.id,b.fill.id]))
   ]);
   if (stale()) return;
+  // A missed change can leave an aligned bar showing an old fraction. Ask the
+  // normal scene reconciler to refresh it, including removed or hidden tokens.
+  if (tokens.length!==players.length) return true;
   const positions = new Map(actual.map(part=>[part.id,part.position]));
   const targets = new Map<string,Item["position"]>();
   for (const token of tokens) {
     const b = bars.get(token.id);
-    if (!b || b.gm || !token.visible || readHealth(token.metadata[HITS_KEY])?.mode!=="hp") continue;
+    const h = readHealth(token.metadata[HITS_KEY]);
+    if (!b || b.gm || !token.visible || h?.mode!=="hp" || b.target!==h.hp/h.maxHp) return true;
     const p = playerBarPosition(b.anchor,b.geometry,token.position);
     const track = positions.get(b.track.id), fill = positions.get(b.fill.id);
     const drift = track && fill && playerDrift(p,track,fill);

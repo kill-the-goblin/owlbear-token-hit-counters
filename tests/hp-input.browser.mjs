@@ -21,9 +21,9 @@ try {
   await page.goto("http://localhost:11209/");
   await page.evaluate(key=>{
     const token = {id:"one",layer:"CHARACTER",type:"IMAGE",visible:true,position:{x:100,y:200},
-      scale:{x:1,y:1},metadata:{[key]:{version:2,mode:"hp",hp:86,maxHp:100,hpPerBox:5,offsetPx:0,zeroLabel:"DEAD"}}};
-    const locals = new Map();
-    window.scene = {token,key,locals,writes:0,silent:false,warnings:[]};
+      scale:{x:1,y:1},metadata:{[key]:{version:2,mode:"hp",hp:20,maxHp:100,hpPerBox:5,offsetPx:0,zeroLabel:"DEAD"}}};
+    const locals = new Map(), player = new Map();
+    window.scene = {token,key,locals,player,writes:0,silent:false,warnings:[]};
     function frame(path,name,width,height) {
       const iframe = document.createElement("iframe");
       const url = new URL(path,location.href);
@@ -35,16 +35,32 @@ try {
     function emit(id,data) {
       for (const f of document.querySelectorAll("iframe")) f.contentWindow.postMessage({id,data},location.origin);
     }
+    scene.move=dx=>{
+      token.position.x+=dx;
+      for (const layer of [locals,player]) for (const part of layer.values()) {
+        if (part.attachedTo===token.id && !part.disableAttachmentBehavior.includes("POSITION")) part.position.x+=dx;
+      }
+      emit("OBR_SCENE_ITEMS_EVENT_CHANGE",{items:[token]});
+    };
     window.onmessage=({source,data:{id,data,nonce}})=>{
       if (!nonce) return;
       const local=id.includes("_LOCAL_");
-      const items=local?[...locals.values()]:[token];
-      const result={ready:true,role:"GM",selection:["one"],width:1200,height:900,scale:1,
-        point:{x:300,y:200},dpi:150,bounds:{min:{x:100,y:200},width:150,height:150},
+      const isPlayer=source===document.querySelector('[name="player"]').contentWindow;
+      const layer=isPlayer?player:locals;
+      const items=local?[...layer.values()]:[token];
+      const result={ready:true,role:isPlayer?"PLAYER":"GM",selection:["one"],width:1200,height:900,scale:1,
+        point:{x:token.position.x+75,y:200},dpi:150,bounds:{min:{x:100,y:200},width:150,height:150},
         items:items.filter(item=>!data.ids||data.ids.includes(item.id))};
-      if (id.endsWith("ADD_ITEMS")) for (const item of data.items) locals.set(item.id,item);
+      if (id.endsWith("ADD_ITEMS")) for (const item of data.items) layer.set(item.id,item);
       if (id.endsWith("UPDATE_ITEMS")) {
-        for (const update of data.updates) Object.assign(items.find(i=>i.id===update.id),update);
+        for (const update of data.updates) {
+          // A transform-only fast path must not silently pass a text/visibility test.
+          if (data.fastUpdate) {
+            delete update.text;
+            delete update.visible;
+          }
+          Object.assign(items.find(i=>i.id===update.id),update);
+        }
         if (!local) {
           scene.writes++;
           if (!scene.silent) emit("OBR_SCENE_ITEMS_EVENT_CHANGE",{items:[token]});
@@ -55,9 +71,14 @@ try {
         emit("OBR_BROADCAST_MESSAGE_"+data.channel,{data:data.data,connectionId:"test"});
       }
       if (id==="OBR_NOTIFICATION_SHOW") scene.warnings.push(data.message);
-      if (id==="OBR_POPOVER_OPEN") frame(data.url,"bar",data.width,data.height);
+      if (id==="OBR_POPOVER_OPEN") {
+        scene.left=data.anchorPosition.left;
+        frame(data.url,"bar",data.width,data.height);
+      }
+      if (id==="OBR_POPOVER_CLOSE") document.querySelector('[name="bar"]')?.remove();
       source.postMessage({id:id+"_RESPONSE"+nonce,data:result},location.origin);
     };
+    frame("/background.html","player",1,1);
     frame("/menu.html","menu",280,124);
     frame("/background.html","background",1,1);
   },HITS_KEY);
@@ -68,12 +89,20 @@ try {
     await page.waitForFunction(({hp,writes})=>{
       const doc=name=>document.querySelector('iframe[name="'+name+'"]')?.contentDocument;
       const parts=[...scene.locals.values()];
+      const player=[...scene.player.values()];
+      const correctFill=pieces=>{
+        const fill=pieces.find(i=>i.zIndex===101);
+        return fill && fill.visible===(hp>0) && (!hp || Math.abs(fill.scale.x*208-150*hp/100)<.001);
+      };
       return scene.token.metadata[scene.key].hp===hp && scene.writes===writes &&
         doc("menu")?.querySelector("#remaining")?.value===String(hp) &&
-        doc("bar")?.querySelector("strong")?.textContent===String(hp) &&
+        scene.left===scene.token.position.x+75 &&
+        player.length===2 && player.every(i=>i.type==="BILLBOARD") &&
+        parts.length===6 && parts.every(i=>i.attachedTo===scene.token.id) &&
+        !doc("bar")?.querySelector(".fill,strong") &&
         doc("bar")?.querySelector("input")?.value===String(hp) &&
         parts.some(i=>i.text?.plainText===String(hp)) &&
-        parts.some(i=>i.type==="BILLBOARD" && Math.abs(i.scale.x*208-150*hp/100)<.001);
+        correctFill(parts) && correctFill(player);
     },{hp,writes});
   }
   async function enter(text,key="Enter") {
@@ -81,7 +110,53 @@ try {
     await input.pressSequentially(text);
     await input.press(key);
   }
-  await check(86,0);
+  const minus=bar.getByRole("button",{name:"Decrease HP"});
+  const plus=bar.getByRole("button",{name:"Increase HP"});
+  async function drag(dx,hp,writes) {
+    await page.evaluate(dx=>scene.move(dx),dx);
+    await check(hp,writes);
+    assert.ok(await page.evaluate(()=>[...scene.locals.values(),...scene.player.values()]
+      .filter(i=>i.zIndex===100||i.zIndex===101).every(i=>i.position.x===scene.token.position.x)));
+  }
+  await check(20,0);
+  const ids=await page.evaluate(()=>[...scene.locals.keys()]);
+  await enter("49");
+  await check(49,1);
+  await minus.dblclick();
+  await check(47,3);
+  await drag(90,47,3);
+  await plus.click();
+  await check(48,4);
+  await drag(-45,48,4);
+  // Simulate a drag restoring a stale native label while saved HP stays at 48.
+  await page.evaluate(()=>{
+    const label=[...scene.locals.values()].find(i=>i.type==="LABEL" && i.text.plainText==="48");
+    label.text.plainText="20";
+    scene.move(-30);
+  });
+  await check(48,4);
+  await enter("-28");
+  await check(20,5);
+  await enter("+29");
+  await check(49,6);
+  await minus.click({clickCount:5,delay:20});
+  await check(44,11);
+  await drag(55,44,11);
+  assert.deepEqual(await page.evaluate(()=>[...scene.locals.keys()]),ids);
+  console.log("Passed 20 → 49 → 47 → move → 48 → move, signed edits and rapid clicks on both clients");
+  await enter("0");
+  await check(0,12);
+  await minus.click();
+  await check(0,12);
+  await plus.click();
+  await check(1,13);
+  await enter("100");
+  await check(100,14);
+  await plus.click();
+  await check(100,14);
+  await enter("86");
+  await check(86,15);
+  await page.evaluate(()=>scene.writes=0);
   await enter("-42");
   await check(44,1);
   await enter("+42","Tab");
@@ -97,7 +172,7 @@ try {
   await enter("--42");
   await page.waitForFunction(()=>scene.warnings.length===1);
   await check(44,5);
-  await bar.locator("strong").waitFor();
+
   await input.click();
   await input.pressSequentially("86");
   await page.mouse.click(700,500);
@@ -110,6 +185,11 @@ try {
     frame.contentWindow.location.reload();
   }));
   await check(44,7);
+  await minus.click();
+  await check(43,8);
+  await plus.click();
+  await check(44,9);
+  assert.equal(await page.evaluate(()=>scene.warnings.length),1);
   assert.deepEqual(errors,[]);
   console.log("Passed typing, blur, Escape, invalid input, missing events, saved HP, menu, bar and native label data");
 } finally {
