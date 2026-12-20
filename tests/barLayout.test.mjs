@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {readout,layout,translate,playerBarPosition,project,interpolate,DURATION} from "../src/barLayout.ts";
+import {readout,layout,translate,playerBarPosition,playerDrift,project,interpolate,DURATION} from "../src/barLayout.ts";
 
 test("map zoom scales bar, text and both click targets with a one-cell token",()=>{
   for (const dpi of [72,100,150,300]) {
@@ -130,4 +130,23 @@ test("player HP follows the latest GM position even with missing or duplicate mo
   }
   assert.equal(bounds.left,52);
   assert.equal(bounds.top,135);
+});
+
+test("drag previews and moving targets never repeat a pending repair",()=>{
+  const origin={x:52,y:135};
+  let previous;
+  for (let n=1;n<=20;n++) {
+    const preview={x:52+6*n,y:135-2*n};
+    const next=playerDrift(origin,preview,preview);
+    assert.ok(next && next!==previous);
+    previous=next;
+    assert.equal(playerDrift(preview,preview,preview),undefined);
+    assert.notEqual(playerDrift(preview,origin,origin),next);
+  }
+  const late={x:172,y:95};
+  const mismatch=playerDrift(late,origin,late);
+  assert.ok(mismatch);
+  assert.equal(playerDrift({...late},{...origin},{...late}),mismatch);
+  assert.notEqual(playerDrift(late,late,origin),mismatch);
+  assert.equal(playerDrift(late,late,late),undefined);
 });

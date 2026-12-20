@@ -1,11 +1,11 @@
 import OBR, {buildBillboard,buildLabel,type Billboard,type Label,type Item} from "@owlbear-rodeo/sdk";
 import {HITS_KEY,ID,healthColor,readHealth,type Health} from "./hits";
-import {layout,project,interpolate,translate,playerBarPosition} from "./barLayout";
+import {layout,project,interpolate,translate,playerBarPosition,playerDrift} from "./barLayout";
 
 const PIXELS = 208;
 type Geometry = ReturnType<typeof layout>;
 type Bar = {
-  anchor:Item["position"]; checkTimer?:number;
+  anchor:Item["position"]; checkTimer?:number; drift?:string;
   geometryKey:string; geometry:Geometry; gm:boolean;
   track:Billboard; fill:Billboard; controls:Billboard[]; labels:Label[];
   from:number; shown:number; target:number; started:number;
@@ -83,12 +83,10 @@ function makeBar(token:Item,g:Geometry,h:Health,gm:boolean,dpi:number,geometryKe
     const sy = g.height/PIXELS;
     const offset = {x:button ? (name==="minus" ? g.side : g.height-g.side)/sx : 0,
       y:PIXELS*(1-g.bottom/g.height)};
-    // The player client writes absolute positions. Avoid applying movement twice.
+    // Native position attachment follows previews before the move is committed.
     const builder = buildBillboard({width:PIXELS,height:PIXELS,mime:"image/svg+xml",url:asset(name)},
       {dpi,offset}).position({x,y:g.top}).scale({x:sx,y:sy})
-      .attachedTo(token.id).disableAttachmentBehavior(gm
-        ? ["ROTATION","LOCKED","COPY","SCALE","VISIBLE"]
-        : ["POSITION","ROTATION","LOCKED","COPY","SCALE","VISIBLE"])
+      .attachedTo(token.id).disableAttachmentBehavior(["ROTATION","LOCKED","COPY","SCALE","VISIBLE"])
       .visible(true).locked(true).disableHit(true).layer("TEXT")
       .name("Token Health").metadata({[ID+"/counter"]:token.id})
       .disableAutoZIndex(true).zIndex(100+level);
@@ -137,7 +135,6 @@ async function placePlayerBars(targets:Map<string,Item["position"]>, parts:Item[
   await OBR.scene.local.updateItems(structuredClone(moved),items=>{
     for (const item of items) item.position = {...targets.get(item.id)!};
   },true);
-  for (const part of moved) part.position = {...targets.get(part.id)!};
 }
 
 // A remote drag can update the token before getItemBounds catches up. Let
@@ -229,8 +226,6 @@ async function updateHealth(b:Bar,h:Health) {
 
 export async function reconcileBars(items:Item[],gm:boolean) {
   const epoch = generation;
-  const targets = new Map<string,Item["position"]>();
-  const playerParts:Item[] = [];
   const wanted = new Set<string>();
   let dpi = 0;
   for (const token of items) {
@@ -245,13 +240,6 @@ export async function reconcileBars(items:Item[],gm:boolean) {
     wanted.add(token.id);
     if (old?.geometryKey===key) {
       if (gm) followToken(old,token);
-      else {
-        const p = playerBarPosition(old.anchor,old.geometry,token.position);
-        for (const part of [old.track,old.fill]) {
-          targets.set(part.id,p);
-          playerParts.push(part);
-        }
-      }
       await updateHealth(old,h);
       continue;
     }
@@ -278,8 +266,6 @@ export async function reconcileBars(items:Item[],gm:boolean) {
     if (epoch!==generation) return;
     bars.set(token.id,next);
   }
-  if (playerParts.length) await placePlayerBars(targets,playerParts);
-  if (epoch!==generation) return;
   for (const [id,bar] of bars) if (!wanted.has(id)) {
     // Stop scheduling fill frames while the SDK removes the bar.
     bar.shown = bar.target;
@@ -299,15 +285,21 @@ export async function verifyPlayerBars(stale:()=>boolean) {
     OBR.scene.local.getItems(players.flatMap(([,b])=>[b.track.id,b.fill.id]))
   ]);
   if (stale()) return;
+  const positions = new Map(actual.map(part=>[part.id,part.position]));
   const targets = new Map<string,Item["position"]>();
   for (const token of tokens) {
     const b = bars.get(token.id);
     if (!b || b.gm || !token.visible || readHealth(token.metadata[HITS_KEY])?.mode!=="hp") continue;
     const p = playerBarPosition(b.anchor,b.geometry,token.position);
-    for (const part of [b.track,b.fill]) {
-      targets.set(part.id,p);
-      part.position = {...p};
+    const track = positions.get(b.track.id), fill = positions.get(b.fill.id);
+    const drift = track && fill && playerDrift(p,track,fill);
+    // Require the same mismatch on two consecutive checks. A moving token,
+    // track or fill restarts the wait, even without a scene change event.
+    if (drift && drift===b.drift) {
+      targets.set(b.track.id,p);
+      targets.set(b.fill.id,p);
     }
+    b.drift = drift;
   }
   await placePlayerBars(targets,actual);
 }

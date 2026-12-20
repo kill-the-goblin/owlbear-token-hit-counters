@@ -48,6 +48,13 @@ export function playerBarPosition(origin:Point, bounds:{left:number,top:number},
   return {x:bounds.left+(token.x-origin.x),y:bounds.top+(token.y-origin.y)};
 }
 
+// A native drag preview may move both sprites while the committed token
+// position is still at the drag origin. Compare absolute positions, not deltas.
+export function playerDrift(target:Point, track:Point, fill:Point) {
+  if ([track,fill].every(p=>Math.hypot(p.x-target.x,p.y-target.y)<=.01)) return;
+  return [target.x,target.y,track.x,track.y,fill.x,fill.y].join(":");
+}
+
 // Only the HTML controls need projection into integer CSS pixels.
 export function project(g:ReturnType<typeof layout>, zoom:number) {
   const height = Math.round(g.height * zoom);
