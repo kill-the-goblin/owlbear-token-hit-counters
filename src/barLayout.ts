@@ -24,7 +24,7 @@ export function readout(width:number, maxHp:number, height:number) {
 export function layout(left:number, top:number, width:number, dpi:number, offset:number, maxHp:number, gm=true) {
   const unit = dpi / 100;
   const height = (gm ? HEIGHT : PLAYER_HEIGHT) * unit;
-  const bottom = (offset - 5) * unit;
+  const bottom = (offset - 8) * unit;
   const {font,suffixFont,suffixStart} = readout(width,maxHp,height);
   // The visible glyphs fit inside the track. Give the transparent, left-aligned
   // Owlbear label extra line width so its text engine never splits "/ 100".

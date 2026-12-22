@@ -119,6 +119,8 @@ try {
       .filter(i=>i.zIndex===100||i.zIndex===101).every(i=>i.position.x===scene.token.position.x)));
   }
   await check(20,0);
+  const modes=page.frameLocator('[name="menu"]').locator("nav button");
+  assert.deepEqual(await modes.allTextContents(),["Off","HP","Hits"]);
   const ids=await page.evaluate(()=>[...scene.locals.keys()]);
   await enter("49");
   await check(49,1);

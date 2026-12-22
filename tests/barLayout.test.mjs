@@ -13,7 +13,7 @@ test("map zoom scales bar, text and both click targets with a one-cell token",()
       const hit=project(g,zoom);
       assert.ok(Math.abs(hit.height-.26*token)<=.501);
       assert.ok(Math.abs(hit.width-1.56*token)<=1.51);
-      assert.ok(Math.abs(hit.bottom+.05*token)<1e-6);
+      assert.ok(Math.abs(hit.bottom+.08*token)<1e-6);
       assert.equal(hit.width-2*(hit.gap+hit.height),Math.round(token));
       const reference=layout(0,0,100,100,0,100);
       assert.ok(Math.abs(g.font*zoom/token-reference.font/100)<1e-6);
@@ -81,6 +81,7 @@ test("player HP bars are ten design pixels shorter with the same width and botto
     const player=layout(11,70,dpi*2,dpi,offset,76,false);
     assert.ok(Math.abs(player.height-.16*dpi)<1e-6);
     assert.ok(Math.abs(gm.height-player.height-.10*dpi)<1e-6);
+    assert.equal(gm.bottom,(offset - 8) * (dpi / 100));
     assert.equal(player.bottom,gm.bottom);
     assert.equal(player.width,gm.width);
     assert.equal(player.left,gm.left);

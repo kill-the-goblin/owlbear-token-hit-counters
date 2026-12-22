@@ -1,6 +1,6 @@
 {
   "name": "Token Health",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "manifest_version": 1,
   "author": "Neal Enssle",
   "description": "Track hits or exact HP per token with GM controls and player health bars.",
